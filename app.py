@@ -936,7 +936,7 @@ else:
     st.sidebar.title("Navigation :")
     menu = st.sidebar.radio(
         "Menu principal",
-        ["Gestion des Élèves", "Saisie des Notes", "Génération Bulletins", "Historique", "Statistiques"],
+        ["Gestion des Élèves", "Saisie des Notes", "Génération Bulletins", "Historique", "Statistiques","Comptabilité"],
         label_visibility="collapsed"
     )
 
@@ -1257,7 +1257,7 @@ else:
                 use_container_width=True,
                 hide_index=True
             )
-            elif menu == "Comptabilité":
+        elif menu == "Comptabilité":
                         afficher_comptabilite(
                             supabase=supabase,
                             df_eleves=df_eleves,
