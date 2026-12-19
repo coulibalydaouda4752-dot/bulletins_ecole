@@ -1257,7 +1257,7 @@ else:
                 use_container_width=True,
                 hide_index=True
             )
-        elif menu == "Comptabilité":
+    elif menu == "Comptabilité":
                         afficher_comptabilite(
                             supabase=supabase,
                             df_eleves=df_eleves,
