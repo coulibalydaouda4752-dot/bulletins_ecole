@@ -15,7 +15,7 @@ from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Image
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-
+from comptabilite import afficher_comptabilite
 # ==========================================
 # 1. CONFIGURATION DE LA PAGE & SUPABASE
 # ==========================================
@@ -1257,3 +1257,14 @@ else:
                 use_container_width=True,
                 hide_index=True
             )
+            elif menu == "Comptabilité":
+                        afficher_comptabilite(
+                            supabase=supabase,
+                            df_eleves=df_eleves,
+                            classes=CLASSES,
+                            annee_scolaire=annee_scolaire_globale,
+                            trimestre=trimestre_global,
+                            utilisateur=st.session_state.get("utilisateur", "directeur"),
+                            couleur_marine=COULEUR_MARINE,
+                            couleur_or=COULEUR_OR,
+        )
