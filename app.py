@@ -290,7 +290,7 @@ TOTAL_COEFFICIENTS = sum(MATIERES_COEFS.values())  # 22
 CLASSES_MATERNELLE = ["Petite Section", "Moyenne Section", "Grande Section"]
 CLASSES_PREMIER_CYCLE = ["1-ère Année", "2-ème Année", "3-ème Année", "4-ème Année", "5-ème Année", "6-ème Année"]
 CLASSES = ["7-ème A",  "8-ème A",  "9-ème Année"]
-
+CLASSES_COMPTA = CLASSES_MATERNELLE + CLASSES_PREMIER_CYCLE + CLASSES
 CITATIONS_EDUCATIVES = [
     "« L'éducation est l'arme la plus puissante qu'on puisse utiliser pour changer le monde. » – Nelson Mandela",
     "« Le savoir est la seule matière qui s'accroît quand on la partage. » – Socrate",
