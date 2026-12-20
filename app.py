@@ -951,7 +951,7 @@ else:
     if menu == "Gestion des Élèves":
         st.title("👨‍🎓 Gestion des Élèves")
 
-        tab_ajout, tab_liste, tab_modif = st.tabs(["Ajouter un élève", "Liste des élèves", "Modifier / Supprimer"])
+        tab_ajout, tab_liste, tab_modif, tab_import = st.tabs(["Ajouter un élève", "Liste des élèves", "Modifier / Supprimer", "Importer une liste"])
 
         with tab_ajout:
             st.subheader("Inscrire un nouvel élève")
@@ -961,7 +961,7 @@ else:
                     nom = st.text_input("Nom de l'élève").strip().upper()
                     prenom = st.text_input("Prénom de l'élève").strip().title()
                 with col2:
-                    classe = st.selectbox("Classe", CLASSES)
+                    classe = st.selectbox("Classe", CLASSES_COMPTA)
                     sexe = st.selectbox("Sexe", ["M", "F"])
 
                 btn_ajouter = st.form_submit_button("Enregistrer l'élève", type="primary")
@@ -980,7 +980,7 @@ else:
             if df_eleves.empty:
                 st.info("Aucun élève enregistré.")
             else:
-                classe_filtre = st.selectbox("Filtrer par classe :", ["Toutes"] + CLASSES)
+                classe_filtre = st.selectbox("Filtrer par classe :", ["Toutes"] + CLASSES_COMPTA)
                 df_aff = df_eleves if classe_filtre == "Toutes" else df_eleves[df_eleves["classe"] == classe_filtre]
 
                 st.write(f"Total : **{len(df_aff)}** élève(s)")
@@ -1004,7 +1004,7 @@ else:
                     n_nom = st.text_input("Nom", value=e_sel["nom"]).strip().upper()
                     n_prenom = st.text_input("Prénom", value=e_sel["prenom"]).strip().title()
                 with col_m2:
-                    n_classe = st.selectbox("Classe", CLASSES, index=CLASSES.index(e_sel["classe"]) if e_sel["classe"] in CLASSES else 0)
+                    n_classe = st.selectbox("Classe", CLASSES_COMPTA, index=CLASSES_COMPTA.index(e_sel["classe"]) if e_sel["classe"] in CLASSES_COMPTA else 0)
                     n_sexe = st.selectbox("Sexe", ["M", "F"], index=0 if e_sel.get("sexe") == "M" else 1)
 
                 col_b1, col_b2 = st.columns(2)
@@ -1018,6 +1018,66 @@ else:
                         if supprimer_eleve_db(e_sel["id"]):
                             st.success("Élève supprimé !")
                             st.rerun()
+
+        with tab_import:
+            st.subheader("Importer une liste d'élèves")
+            st.caption(
+                "Pratique pour inscrire d'un coup toute une classe (maternelle, 1er cycle…). "
+                "Une ligne par élève, au format : NOM;Prénom;Sexe (le sexe est facultatif, M par défaut). "
+                "Vous pouvez aussi copier-coller directement depuis Excel (colonnes Nom, Prénom, Sexe)."
+            )
+            classe_imp = st.selectbox("Classe des élèves à importer", CLASSES_COMPTA, key="imp_classe")
+            version_imp = st.session_state.get("imp_version", 0)
+            texte_imp = st.text_area(
+                "Liste des élèves", height=220, key=f"imp_texte_{version_imp}",
+                placeholder="COULIBALY;Aminata;F\nTRAORÉ;Moussa;M\nKEITA;Fatoumata;F",
+            )
+
+            deja_inscrits = set()
+            if not df_eleves.empty:
+                deja_inscrits = {
+                    (str(r["nom"]).upper(), str(r["prenom"]).title(), r["classe"])
+                    for _, r in df_eleves.iterrows()
+                }
+
+            nouveaux, doublons, erreurs_imp = [], [], []
+            for i, ligne in enumerate(texte_imp.splitlines(), start=1):
+                ligne = ligne.strip()
+                if not ligne:
+                    continue
+                morceaux = [p.strip() for p in ligne.replace("\t", ";").replace(",", ";").split(";")]
+                if len(morceaux) < 2 or not morceaux[0] or not morceaux[1]:
+                    erreurs_imp.append(f"Ligne {i} : « {ligne} » (il faut au moins NOM;Prénom)")
+                    continue
+                sexe_imp = (morceaux[2].upper()[:1] if len(morceaux) > 2 and morceaux[2] else "M")
+                if sexe_imp not in ("M", "F"):
+                    erreurs_imp.append(f"Ligne {i} : sexe « {morceaux[2]} » invalide (utilisez M ou F)")
+                    continue
+                nom_imp, prenom_imp = morceaux[0].upper(), morceaux[1].title()
+                if (nom_imp, prenom_imp, classe_imp) in deja_inscrits or any(
+                    n["nom"] == nom_imp and n["prenom"] == prenom_imp for n in nouveaux
+                ):
+                    doublons.append(f"{nom_imp} {prenom_imp}")
+                    continue
+                nouveaux.append({"nom": nom_imp, "prenom": prenom_imp, "classe": classe_imp, "sexe": sexe_imp})
+
+            if erreurs_imp:
+                st.error("Lignes ignorées :\n\n" + "\n".join(f"• {e}" for e in erreurs_imp))
+            if doublons:
+                st.warning(f"Déjà inscrits dans {classe_imp} (ignorés) : " + ", ".join(doublons))
+            if nouveaux:
+                st.markdown(f"**{len(nouveaux)}** élève(s) prêt(s) à être inscrit(s) en **{classe_imp}** :")
+                st.dataframe(pd.DataFrame(nouveaux)[["nom", "prenom", "sexe"]], use_container_width=True, hide_index=True)
+                if st.button(f"Importer {len(nouveaux)} élève(s)", type="primary", key="btn_importer"):
+                    notes_vides_imp = {m: {"classe": None, "compo": None} for m in MATIERES_COEFS.keys()}
+                    lignes_db = [dict(n, notes=notes_vides_imp, total_points=0.0, moyenne=0.0) for n in nouveaux]
+                    try:
+                        supabase.table("eleves").insert(lignes_db).execute()
+                        st.session_state["imp_version"] = version_imp + 1
+                        st.success(f"{len(nouveaux)} élève(s) inscrit(s) en {classe_imp}.")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"❌ Échec de l'importation : {e}")
 
     # ------------------------------------------
     # ONGLET 2 : SAISIE DES NOTES
@@ -1196,7 +1256,8 @@ else:
             st.subheader("1. Vue Globale de l'Établissement")
 
             # Recalcul des moyennes pour tous les élèves
-            df_stats = df_eleves.copy()
+            # Les statistiques de notes ne concernent que les classes à bulletins (pas la maternelle / 1er cycle)
+            df_stats = df_eleves[df_eleves["classe"].isin(CLASSES)].copy()
             df_stats["moyenne"] = df_stats["notes"].apply(lambda n: calculer_bilan_eleve(n)[1])
 
             col_s1, col_s2, col_s3, col_s4 = st.columns(4)
