@@ -1,334 +1,64 @@
+import base64
+import html
 import io
 import os
-import json
-import hashlib
-import textwrap
+from datetime import datetime
+
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from datetime import datetime
-from supabase import Client, create_client
-
-# Importations ReportLab pour la génération du PDF multi-pages
-from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Image
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from comptabilite import afficher_comptabilite
-# ==========================================
-# 1. CONFIGURATION DE LA PAGE & SUPABASE
-# ==========================================
-st.set_page_config(
-    page_title="Bulletins - École Privée Diaratigui COULIBALY",
-    page_icon="🎓",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
-
-# ------------------------------------------
-# Palette & typographie
-# ------------------------------------------
-COULEUR_FOND = "#0E2240"
-COULEUR_MARINE = "#13294B"
-COULEUR_OR = "#C89B3C"
-COULEUR_VERT = "#1E6F50"
-COULEUR_TEXTE = "#F2EFE6"
-COULEUR_TEXTE_DOUX = "#B9C4D6"
-COULEUR_BORDURE = "#2E4E7C"
-COULEUR_TEXTE_CARTE = "#1C1C1C"
-COULEUR_TEXTE_CARTE_DOUX = "#5B5B5B"
-
-
-def injecter_css():
-    st.markdown(
-        f"""
-        <style>
-        @import url('https://fonts.googleapis.com/css2?family=Lora:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
-
-        html, body, [class*="css"] {{
-            font-family: 'Inter', sans-serif;
-            color: {COULEUR_TEXTE};
-        }}
-
-        .stApp {{
-            background-color: {COULEUR_FOND};
-        }}
-
-        h1, h2, h3 {{
-            font-family: 'Lora', serif !important;
-            color: {COULEUR_OR} !important;
-            font-weight: 600 !important;
-        }}
-
-        section[data-testid="stSidebar"] {{
-            background-color: {COULEUR_MARINE};
-        }}
-        section[data-testid="stSidebar"] * {{
-            color: #F2EFE6 !important;
-        }}
-        section[data-testid="stSidebar"] .stRadio label,
-        section[data-testid="stSidebar"] .stSelectbox label,
-        section[data-testid="stSidebar"] .stTextInput label {{
-            color: #D9CFAE !important;
-            font-weight: 500;
-        }}
-        section[data-testid="stSidebar"] input,
-        section[data-testid="stSidebar"] .stSelectbox div[data-baseweb="select"] > div {{
-            background-color: #1D3A63 !important;
-            color: #F2EFE6 !important;
-            border-color: #2E4E7C !important;
-        }}
-
-        .marque-ecole {{
-            padding: 0.75rem 0 1.25rem 0;
-            border-bottom: 1px solid #2E4E7C;
-            margin-bottom: 1rem;
-        }}
-        .marque-ecole .nom {{
-            font-family: 'Lora', serif;
-            font-size: 1.15rem;
-            font-weight: 700;
-            color: #F2EFE6;
-            line-height: 1.3;
-        }}
-        .marque-ecole .lieu {{
-            font-size: 0.8rem;
-            color: {COULEUR_OR};
-            letter-spacing: 0.02em;
-        }}
-
-        .stButton > button {{
-            background-color: {COULEUR_MARINE};
-            color: #F2EFE6;
-            border: 1px solid {COULEUR_MARINE};
-            border-radius: 6px;
-            font-weight: 500;
-            padding: 0.5rem 1.1rem;
-            transition: background-color 0.15s ease;
-        }}
-        .stButton > button:hover {{
-            background-color: #1D3A63;
-            border-color: #1D3A63;
-            color: #F2EFE6;
-        }}
-        .stButton > button[kind="primary"] {{
-            background-color: {COULEUR_OR};
-            border-color: {COULEUR_OR};
-            color: {COULEUR_MARINE};
-            font-weight: 700;
-        }}
-        .stButton > button[kind="primary"]:hover {{
-            background-color: #B78A2E;
-            border-color: #B78A2E;
-        }}
-
-        .carte {{
-            background-color: #FFFFFF;
-            border: 1px solid {COULEUR_BORDURE};
-            border-radius: 10px;
-            padding: 1.25rem 1.5rem;
-            margin-bottom: 1rem;
-        }}
-        .carte, .carte p, .carte span, .carte label, .carte div {{
-            color: {COULEUR_TEXTE_CARTE} !important;
-        }}
-        .carte h1, .carte h2, .carte h3 {{
-            color: {COULEUR_MARINE} !important;
-        }}
-
-        .badge {{
-            display: inline-block;
-            padding: 0.15rem 0.65rem;
-            border-radius: 5px;
-            font-size: 0.82rem;
-            font-weight: 600;
-        }}
-
-        .connexion-carte {{
-            max-width: 420px;
-            margin: 4rem auto 0 auto;
-            background-color: #FFFFFF;
-            border: 1px solid {COULEUR_BORDURE};
-            border-radius: 12px;
-            padding: 2.25rem 2rem;
-        }}
-        .connexion-titre {{
-            font-family: 'Lora', serif;
-            font-size: 1.5rem;
-            font-weight: 700;
-            color: {COULEUR_MARINE};
-            text-align: center;
-            margin-bottom: 0.15rem;
-        }}
-        .connexion-sous {{
-            text-align: center;
-            color: {COULEUR_TEXTE_CARTE_DOUX};
-            font-size: 0.9rem;
-            margin-bottom: 1.5rem;
-        }}
-
-        div[data-testid="stDataFrame"] {{
-            border: 1px solid {COULEUR_BORDURE};
-            border-radius: 8px;
-        }}
-
-        hr {{ border-color: {COULEUR_BORDURE} !important; }}
-
-        #MainMenu {{visibility: hidden;}}
-        footer {{visibility: hidden;}}
-        </style>
-        """,
-        unsafe_allow_html=True
-    )
-
-
-injecter_css()
-
-# Initialisation de Supabase
-@st.cache_resource
-def init_supabase() -> Client:
-    url = st.secrets["SUPABASE_URL"]
-    key = st.secrets["SUPABASE_KEY"]
-    return create_client(url, key)
-
-try:
-    supabase = init_supabase()
-except Exception:
-    st.error("⚠️ Erreur de connexion à la base de données Supabase. Vérifiez la configuration des secrets (SUPABASE_URL / SUPABASE_KEY).")
-    st.stop()
+from reportlab.lib.enums import TA_RIGHT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.platypus import HRFlowable, Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 # ==========================================
-# 2. AUTHENTIFICATION ADMINISTRATION
+# CONSTANTES
 # ==========================================
-
-def hacher_mdp(mdp: str) -> str:
-    return hashlib.sha256(mdp.encode("utf-8")).hexdigest()
-
-
-def obtenir_utilisateurs_autorises() -> dict:
-    try:
-        return dict(st.secrets["admin_users"])
-    except Exception:
-        return {}
-
-
-def verifier_identifiants(nom_utilisateur: str, mdp: str) -> bool:
-    utilisateurs = obtenir_utilisateurs_autorises()
-    if not utilisateurs:
-        return False
-    hash_attendu = utilisateurs.get(nom_utilisateur)
-    if not hash_attendu:
-        return False
-    return hacher_mdp(mdp) == hash_attendu
-
-
-def formulaire_connexion():
-    st.markdown('<div class="connexion-carte">', unsafe_allow_html=True)
-    st.markdown('<div class="connexion-titre">🎓 Espace Administration</div>', unsafe_allow_html=True)
-    st.markdown('<div class="connexion-sous">École Privée Diaratigui COULIBALY — Accès réservé au personnel</div>', unsafe_allow_html=True)
-
-    with st.form("form_connexion"):
-        nom_utilisateur = st.text_input("Identifiant")
-        mdp = st.text_input("Mot de passe", type="password")
-        valider = st.form_submit_button("Se connecter", use_container_width=True, type="primary")
-
-    if valider:
-        if not obtenir_utilisateurs_autorises():
-            st.error("Aucun compte administrateur n'est configuré. Contactez la personne responsable du déploiement.")
-        elif verifier_identifiants(nom_utilisateur.strip(), mdp):
-            st.session_state["authentifie"] = True
-            st.session_state["utilisateur"] = nom_utilisateur.strip()
-            st.rerun()
-        else:
-            st.error("Identifiant ou mot de passe incorrect.")
-
-    st.markdown('</div>', unsafe_allow_html=True)
-
-
-def exiger_authentification():
-    if "authentifie" not in st.session_state:
-        st.session_state["authentifie"] = False
-    if not st.session_state["authentifie"]:
-        formulaire_connexion()
-        st.stop()
-
-
-def bouton_deconnexion():
-    st.sidebar.markdown(
-        f'<div style="font-size:0.85rem; color:#D9CFAE; margin-bottom:0.4rem;">Connecté : '
-        f'<b>{st.session_state.get("utilisateur", "")}</b></div>',
-        unsafe_allow_html=True
-    )
-    if st.sidebar.button("🔒 Se déconnecter", use_container_width=True):
-        st.session_state["authentifie"] = False
-        st.session_state.pop("utilisateur", None)
-        st.rerun()
-
-
-exiger_authentification()
-
-# ==========================================
-# 3. DONNÉES DE CONFIGURATION & CITATIONS
-# ==========================================
-MATIERES_COEFS = {
-    "Rédaction": 3,
-    "Dictée-Questions": 2,
-    "Mathématique": 3,
-    "Physique-chimie": 3,
-    "Anglais": 2,
-    "Science Nat": 2,
-    "Hist-Géo": 2,
-    "Ed civ. Morale": 1,
-    "Ed Physique": 1,
-    "Lecture": 1,
-    "Récitation": 1,
-    "Conduite": 1
-}
-
-TOTAL_COEFFICIENTS = sum(MATIERES_COEFS.values())  # 22
-CLASSES_MATERNELLE = ["Petite Section", "Moyenne Section", "Grande Section"]
-CLASSES_PREMIER_CYCLE = ["1-ère Année", "2-ème Année", "3-ème Année", "4-ème Année", "5-ème Année", "6-ème Année"]
-CLASSES = ["7-ème A",  "8-ème A",  "9-ème Année"]
-CLASSES_COMPTA = CLASSES_MATERNELLE + CLASSES_PREMIER_CYCLE + CLASSES
-CITATIONS_EDUCATIVES = [
-    "« L'éducation est l'arme la plus puissante qu'on puisse utiliser pour changer le monde. » – Nelson Mandela",
-    "« Le savoir est la seule matière qui s'accroît quand on la partage. » – Socrate",
-    "« Apprendre sans réfléchir est vain ; réfléchir sans apprendre est dangereux. » – Confucius",
-    "« L'apprentissage est un trésor qui suivra son propriétaire partout. » – Proverbe chinois",
-    "« La connaissance s'acquiert par l'expérience, tout le reste n'est que de l'information. » – Albert Einstein",
-    "« L'éducation n'est pas le fait d'apprendre des faits, mais de former l'esprit à penser. » – Albert Einstein",
-    "« Tu me dis, j'oublie. Tu m'enseignes, je me souviens. Tu m'impliques, j'apprends. » – Benjamin Franklin",
-    "« Les racines de l'éducation sont amères, mais ses fruits sont doux. » – Aristote",
-    "« Le succès est la somme de petits efforts, répétés jour après jour. » – Robert Collier",
-    "« Ce n'est pas parce que les choses sont difficiles que nous n'osons pas, c'est parce que nous n'osons pas qu'elles sont difficiles. » – Sénèque",
-    "« Il n'y a pas d'ascenseur pour le succès, il faut prendre l'escalier. » – Proverbe",
-    "« La discipline est le pont entre les objectifs et les réalisations. » – Jim Rohn",
-    "« Le seul endroit où le succès vient avant le travail, c'est dans le dictionnaire. » – Vidal Sassoon",
-    "« Travaillez dur en silence, laissez votre succès faire du bruit. » – Frank Ocean",
-    "« La patience et la persévérance ont un effet magique devant lequel les difficultés disparaissent. » – John Quincy Adams",
-    "« Les grandes choses ne sont pas réalisées par la force, mais par la persévérance. » – Samuel Johnson",
-    "« Il n'y a pas d'échec, il n'y a que de l'apprentissage. » – Nelson Mandela",
-    "« Je ne perds jamais. Soit je gagne, soit j'apprends. » – Nelson Mandela",
-    "« Le succès consiste à aller d'échec en échec sans perdre son enthousiasme. » – Winston Churchill",
-    "« La plus grande gloire n'est pas de ne jamais tomber, mais de se relever à chaque chute. » – Confucius",
-    "« L'erreur n'est pas l'opposé de la réussite, elle fait partie de la réussite. » – Arianna Huffington",
-    "« Le futur appartient à ceux qui croient en la beauté de leurs rêves. » – Eleanor Roosevelt",
-    "« Se former, c'est investir dans son propre avenir. »",
-    "« Vis comme si tu devais mourir demain. Apprends comme si tu devais vivre toujours. » – Mahatma Gandhi",
-    "« Le courage, c'est d'aller à l'idéal et de comprendre le réel. » – Jean Jaurès",
-    "« Crois en tes rêves et ils se réaliseront peut-être. Crois en toi et ils se réaliseront sûrement. » – Martin Luther King",
-    "« Ce que l'on fait avec passion se fait toujours bien. »",
-    "« Ne limite pas tes défis, défie tes limites. »",
-    "« Chaque jour est une nouvelle opportunité d'apprendre et de progresser. »",
-    "« L'esprit est comme un parachute : il ne fonctionne que lorsqu'il est ouvert. » – Albert Einstein"
+MOIS_MENSUALITES = [
+    "Octobre", "Novembre", "Décembre", "Janvier", "Février",
+    "Mars", "Avril", "Mai", "Juin",
 ]
+MENSUALITE_FCFA = 15000  # montant par défaut tant qu'aucun tarif n'est défini pour une classe
+MODES_PAIEMENT = ["Espèces", "Orange Money", "Virement", "Chèque"]
+TOUS_LES_MOIS = "Année complète"
+
+SQL_TARIFS = """create table if not exists tarifs_mensualites (
+  id bigint generated always as identity primary key,
+  annee_scolaire text not null,
+  classe text not null,
+  mois text not null,
+  montant numeric not null default 15000,
+  unique (annee_scolaire, classe, mois)
+);
+alter table tarifs_mensualites disable row level security;"""
+
 
 # ==========================================
-# 4. FONCTIONS DE CALCUL ET FORMATAGE
+# OUTILS
 # ==========================================
-def trouver_logo():
-    """ Cherche le logo à côté de app.py (logo.png / .jpg / .jpeg, majuscules ou minuscules). """
+def formater_fcfa(montant: float) -> str:
+    return f"{float(montant):,.0f}".replace(",", " ") + " FCFA"
+
+
+def _n(montant: float) -> str:
+    """Nombre avec espace insécable comme séparateur de milliers (sans l'unité)."""
+    return f"{float(montant):,.0f}".replace(",", "\u00a0")
+
+
+def _e(texte) -> str:
+    return html.escape(str(texte if texte is not None else ""))
+
+
+def _date_fr(iso: str) -> str:
+    try:
+        return datetime.strptime(str(iso)[:10], "%Y-%m-%d").strftime("%d/%m/%Y")
+    except ValueError:
+        return str(iso)
+
+
+def _chemin_logo():
     dossier = os.path.dirname(os.path.abspath(__file__))
     try:
         for nom in sorted(os.listdir(dossier)):
@@ -340,995 +70,893 @@ def trouver_logo():
     return None
 
 
-def fmt_num(val, decimals=2):
-    """ Formate un nombre en remplaçant le point décimal par une virgule. """
-    if val is None or val == "":
-        return ""
+def _logo_base64(chemin=None):
+    chemin = chemin or _chemin_logo()
+    if not chemin:
+        return None
     try:
-        formatted = f"{float(val):.{decimals}f}"
-        return formatted.replace('.', ',')
-    except (ValueError, TypeError):
-        return str(val)
-
-
-def calculer_moyenne_matiere(note_classe, note_compo):
-    if note_classe is None or note_compo is None:
-        return 0.0
-    try:
-        moyenne = (float(note_classe) + float(note_compo)) / 3.0
-        return round(moyenne, 2)
-    except (ValueError, TypeError):
-        return 0.0
-
-
-def calculer_bilan_eleve(notes_dict):
-    total_points = 0.0
-    for matiere, coef in MATIERES_COEFS.items():
-        m_notes = notes_dict.get(matiere, {}) if notes_dict else {}
-        nc = m_notes.get("classe")
-        npt = m_notes.get("compo")
-        moy_mat = calculer_moyenne_matiere(nc, npt)
-        total_points += moy_mat * coef
-
-    moyenne_generale = total_points / TOTAL_COEFFICIENTS if TOTAL_COEFFICIENTS > 0 else 0.0
-    return round(total_points, 2), round(moyenne_generale, 2)
-
-
-def attribuer_appreciation(moyenne):
-    try:
-        moyenne = float(moyenne)
-    except (ValueError, TypeError):
-        moyenne = 0.0
-    if moyenne >= 18:
-        return "Excellent"
-    elif moyenne >= 16:
-        return "Très-bien"
-    elif moyenne >= 14:
-        return "Bien"
-    elif moyenne >= 12:
-        return "Assez-bien"
-    elif moyenne >= 10:
-        return "Passable"
-    elif moyenne >= 8:
-        return "Insuffisant"
-    else:
-        return "Très-Insuffisant"
-
-
-def obtenir_suffixe_rang(rang, sexe):
-    """ Retourne 'er' ou 'ère' si rang==1 selon le sexe, et 'ème' pour les suivants. """
-    if rang == 1:
-        return "ère" if str(sexe).upper() == "F" else "er"
-    return "ème"
-
-
-def verifier_limites_notes(notes_dict):
-    """ Retourne la liste des erreurs (matière + note fautive) si une note sort des limites :
-    classe entre 0 et 20, compo entre 0 et 40. Liste vide = tout est valide. """
-    erreurs = []
-    for mat, v in notes_dict.items():
-        nc = v.get("classe")
-        npt = v.get("compo")
-        if nc is not None and (nc < 0 or nc > 20):
-            erreurs.append(f"• **{mat}** : note de classe **{fmt_num(nc)}** (doit être comprise entre 0 et 20)")
-        if npt is not None and (npt < 0 or npt > 40):
-            erreurs.append(f"• **{mat}** : note de composition **{fmt_num(npt)}** (doit être comprise entre 0 et 40)")
-    return erreurs
-
-
-def normaliser_notes(valeur_brute):
-    """ Garantit que 'notes' est toujours un dict Python exploitable. """
-    if isinstance(valeur_brute, dict):
-        return valeur_brute
-    if isinstance(valeur_brute, str) and valeur_brute.strip():
-        try:
-            return json.loads(valeur_brute)
-        except json.JSONDecodeError:
-            return {}
-    return {}
-
-
-def normaliser_eleve(eleve: dict) -> dict:
-    """ Force les types numériques et valeurs par défaut. """
-    e = dict(eleve)
-    e["notes"] = normaliser_notes(e.get("notes"))
-    e["sexe"] = str(e.get("sexe") or "M").upper()
-    try:
-        e["moyenne"] = float(e.get("moyenne") or 0.0)
-    except (ValueError, TypeError):
-        e["moyenne"] = 0.0
-    try:
-        e["total_points"] = float(e.get("total_points") or 0.0)
-    except (ValueError, TypeError):
-        e["total_points"] = 0.0
-    return e
+        with open(chemin, "rb") as f:
+            data = base64.b64encode(f.read()).decode()
+        mime = "image/png" if chemin.lower().endswith(".png") else "image/jpeg"
+        return f"data:{mime};base64,{data}"
+    except OSError:
+        return None
 
 
 # ==========================================
-# 5. ACCÈS BASE DE DONNÉES
+# TARIFS ET SITUATION D'UN ÉLÈVE
 # ==========================================
-def charger_eleves_db():
+def _charger_tarifs(supabase, annee_scolaire):
+    """Retourne ({classe: {mois: montant}}, table_disponible)."""
+    tarifs = {}
     try:
-        response = supabase.table("eleves").select("*").execute()
-        return [normaliser_eleve(e) for e in (response.data or [])]
-    except Exception as e:
-        st.warning("⚠️ Connexion momentanément indisponible avec la base de données. Veuillez rafraîchir la page.")
-        st.error(f"Détails : {e}")
-        return []
-
-
-def sauvegarder_eleve_db(id_eleve, nom, prenom, classe, sexe, notes_dict):
-    total_pts, moy_gen = calculer_bilan_eleve(notes_dict)
-    data = {
-        "nom": nom,
-        "prenom": prenom,
-        "classe": classe,
-        "sexe": sexe,
-        "notes": notes_dict,
-        "total_points": total_pts,
-        "moyenne": moy_gen
-    }
-    try:
-        if id_eleve:
-            supabase.table("eleves").update(data).eq("id", id_eleve).execute()
-        else:
-            supabase.table("eleves").insert(data).execute()
-        return True
-    except Exception as e:
-        st.error(f"❌ Échec de l'enregistrement : {e}")
-        return False
-
-
-def modifier_infos_eleve_db(id_eleve, nom, prenom, classe, sexe):
-    try:
-        supabase.table("eleves").update({
-            "nom": nom, "prenom": prenom, "classe": classe, "sexe": sexe
-        }).eq("id", id_eleve).execute()
-        return True
-    except Exception as e:
-        st.error(f"❌ Échec de la modification : {e}")
-        return False
-
-
-def supprimer_eleve_db(id_eleve):
-    try:
-        supabase.table("eleves").delete().eq("id", id_eleve).execute()
-        return True
-    except Exception as e:
-        st.error(f"❌ Échec de la suppression : {e}")
-        return False
-
-
-def reinitialiser_notes_classe_db(ids_eleves):
-    notes_vides = {m: {"classe": None, "compo": None} for m in MATIERES_COEFS.keys()}
-    try:
-        for id_e in ids_eleves:
-            supabase.table("eleves").update({
-                "notes": notes_vides, "total_points": 0.0, "moyenne": 0.0
-            }).eq("id", id_e).execute()
-        return True
-    except Exception as e:
-        st.error(f"❌ Échec de la réinitialisation : {e}")
-        return False
-
-
-def deja_archive_db(annee_scolaire, trimestre, classe) -> bool:
-    try:
-        response = (
-            supabase.table("historique_bulletins")
-            .select("id")
-            .eq("annee_scolaire", annee_scolaire)
-            .eq("trimestre", trimestre)
-            .eq("classe", classe)
-            .limit(1)
-            .execute()
-        )
-        return bool(response.data)
+        res = supabase.table("tarifs_mensualites").select("*").eq("annee_scolaire", annee_scolaire).execute()
+        for r in (res.data or []):
+            tarifs.setdefault(r["classe"], {})[r["mois"]] = int(float(r["montant"]))
+        return tarifs, True
     except Exception:
-        return False
+        return tarifs, False
 
 
-def archiver_bulletins_db(df_classe, annee_scolaire, trimestre, ecraser=False):
-    try:
-        classe_cible = df_classe.iloc[0]["classe"] if not df_classe.empty else ""
-
-        if ecraser:
-            supabase.table("historique_bulletins").delete() \
-                .eq("annee_scolaire", annee_scolaire) \
-                .eq("trimestre", trimestre) \
-                .eq("classe", classe_cible) \
-                .execute()
-
-        enregistrements = []
-        for i, (_, eleve) in enumerate(df_classe.iterrows()):
-            rang = i + 1
-            notes = normaliser_notes(eleve.get("notes"))
-            rec = {
-                "eleve_id": eleve.get("id"),
-                "nom": eleve["nom"],
-                "prenom": eleve["prenom"],
-                "classe": eleve["classe"],
-                "sexe": eleve.get("sexe", "M"),
-                "annee_scolaire": annee_scolaire,
-                "trimestre": trimestre,
-                "moyenne": float(eleve["moyenne"]),
-                "total_points": float(eleve["total_points"]),
-                "rang": rang,
-                "notes": notes
-            }
-            enregistrements.append(rec)
-
-        supabase.table("historique_bulletins").insert(enregistrements).execute()
-        return True
-    except Exception as e:
-        st.error(f"❌ Échec de l'archivage : {e}")
-        return False
+def _tarif(tarifs, classe, mois):
+    return tarifs.get(classe, {}).get(mois, MENSUALITE_FCFA)
 
 
-def charger_historique_db(annee=None, trimestre=None, classe=None):
-    try:
-        query = supabase.table("historique_bulletins").select("*")
-        if annee:
-            query = query.eq("annee_scolaire", annee)
-        if trimestre:
-            query = query.eq("trimestre", trimestre)
-        if classe:
-            query = query.eq("classe", classe)
-        response = query.order("created_at", desc=True).execute()
-        return response.data or []
-    except Exception as e:
-        st.error(f"❌ Impossible de charger l'historique : {e}")
-        return []
+def _paye_par_mois(paiements):
+    """{(eleve_id, mois): total versé} : plusieurs versements sur un même mois s'additionnent."""
+    cumul = {}
+    for p in paiements:
+        cle = (str(p.get("eleve_id")), p.get("mois"))
+        cumul[cle] = cumul.get(cle, 0.0) + float(p.get("montant") or 0)
+    return cumul
+
+
+def _situation_eleve(eleve_id, classe, paye, tarifs, mois_liste=None):
+    """Dû, versé et reste (mois par mois puis total) pour les mois demandés."""
+    mois_liste = mois_liste or MOIS_MENSUALITES
+    par_mois, du, ver, reste, soldes = [], 0.0, 0.0, 0.0, 0
+    for m in mois_liste:
+        d = float(_tarif(tarifs, classe, m))
+        p = float(paye.get((str(eleve_id), m), 0.0))
+        r = max(0.0, d - p)
+        par_mois.append({"mois": m, "du": d, "verse": p, "reste": r})
+        du += d
+        ver += p
+        reste += r
+        if r <= 0:
+            soldes += 1
+    return {"par_mois": par_mois, "du": du, "verse": ver, "reste": reste, "soldes": soldes}
+
+
+def _statut(sit):
+    if sit["reste"] <= 0:
+        return "Soldé"
+    if sit["verse"] <= 0:
+        return "Impayé"
+    return "Partiel"
 
 
 # ==========================================
-# 6. GÉNÉRATION PDF MULTI-BULLETINS (REPORTLAB)
+# STYLE (tout est limité au volet Comptabilité)
 # ==========================================
-def dessiner_cadre_page(canvas_obj, doc):
-    canvas_obj.saveState()
-    largeur, hauteur = A4
-    marge_ext = 14
+CSS_COMPTA = """
+<style>
+.cpt-titre{display:flex;align-items:center;gap:1.1rem;margin:0 0 .6rem 0}
+.cpt-titre h1{margin:0 !important;padding:0 !important;font-family:'Lora',serif !important;
+  color:#C89B3C !important;font-size:2.8rem !important;font-weight:700 !important}
 
-    # Bordures extérieure et intérieure
-    canvas_obj.setStrokeColor(colors.HexColor(COULEUR_MARINE))
-    canvas_obj.setLineWidth(1.1)
-    canvas_obj.rect(marge_ext, marge_ext, largeur - 2 * marge_ext, hauteur - 2 * marge_ext)
+/* Onglets */
+.st-key-cpt_root button[data-baseweb="tab"]{font-size:1.05rem;color:#E8ECF3}
+.st-key-cpt_root button[data-baseweb="tab"][aria-selected="true"]{color:#FF6B78}
+.st-key-cpt_root [data-baseweb="tab-highlight"]{background-color:#FF6B78 !important}
+.st-key-cpt_root [data-baseweb="tab-border"]{background-color:#2E4E7C !important}
 
-    canvas_obj.setStrokeColor(colors.HexColor(COULEUR_OR))
-    canvas_obj.setLineWidth(0.6)
-    marge_int = marge_ext + 4
-    canvas_obj.rect(marge_int, marge_int, largeur - 2 * marge_int, hauteur - 2 * marge_int)
+/* Carte principale */
+.st-key-cpt_card{border:1px solid #2E4E7C;border-radius:12px;padding:1.5rem 1.5rem 1.7rem}
 
-    # --- Citation dynamique en pied de page ---
-    page_num = canvas_obj.getPageNumber()
-    citation = CITATIONS_EDUCATIVES[(page_num - 1) % len(CITATIONS_EDUCATIVES)]
+/* Libellés et champs */
+.st-key-cpt_root label p,.cpt-lbl{font-size:1rem !important;color:#E8ECF3 !important;font-weight:400 !important}
+.cpt-lbl{margin:0 0 .45rem 0}
+.st-key-cpt_root [data-baseweb="input"],
+.st-key-cpt_root [data-baseweb="base-input"]{background-color:#2D2A26 !important;border-color:#3D3A35 !important;
+  border-radius:10px !important;min-height:56px}
+.st-key-cpt_root [data-baseweb="select"] > div{background-color:#2D2A26 !important;border-color:#3D3A35 !important;
+  border-radius:10px !important;min-height:56px;color:#FFFFFF}
+.st-key-cpt_root [data-baseweb="input"]:focus-within,
+.st-key-cpt_root [data-baseweb="select"] > div:focus-within{border-color:#FF6B78 !important}
+.st-key-cpt_root input{color:#FFFFFF !important;font-size:1.1rem !important;background:transparent !important}
+.st-key-cpt_root [data-baseweb="select"] div{font-size:1.05rem}
+.st-key-cpt_root [data-testid="stNumberInput"] button{background:#2D2A26 !important;color:#E8ECF3 !important}
+div[data-baseweb="popover"] ul[role="listbox"]{background:#1C1B1A !important}
+div[data-baseweb="popover"] ul[role="listbox"] li:hover{background:#2F2D2A !important}
 
-    canvas_obj.setFont("Helvetica-Oblique", 7.5)
-    canvas_obj.setFillColor(colors.HexColor("#334155"))
-    canvas_obj.drawCentredString(largeur / 2, marge_ext + 18, f"💡 {citation}")
+.cpt-vide{border:1px dashed #2E4E7C;border-radius:12px;min-height:180px;display:flex;align-items:center;
+  justify-content:center;text-align:center;color:#B9C4D6;padding:0 3rem;font-size:1.1rem;margin-top:.6rem}
 
-    # --- Ligne institutionnelle ---
-    canvas_obj.setFont("Helvetica", 7)
-    canvas_obj.setFillColor(colors.HexColor("#6B7280"))
-    texte_pied = "École Privée Diaratigui COULIBALY — CAP Kalaban-Coro — Document officiel à conserver"
-    canvas_obj.drawCentredString(largeur / 2, marge_ext + 8, texte_pied)
+/* Fiche élève */
+.cpt-sum{display:flex;align-items:center;gap:1.25rem;background:#13294B;border:1px solid #223A63;
+  border-radius:12px;padding:1rem 1.25rem;flex-wrap:wrap;margin-top:.8rem}
+.cpt-av{width:60px;height:60px;flex:none;border-radius:50%;background:#C89B3C;color:#13294B;
+  font-family:'Lora',serif;font-weight:700;font-size:1.4rem;display:flex;align-items:center;justify-content:center}
+.cpt-sum-id{flex:1;min-width:200px}
+.cpt-sum-nom{font-size:1.5rem;font-weight:700;color:#F2EFE6}
+.cpt-sum-sub{color:#B9C4D6;font-size:1rem}
+.cpt-stats{display:flex;gap:.75rem;flex-wrap:wrap}
+.cpt-stat{background:#0E2240;border:1px solid #2E4E7C;border-radius:10px;padding:.5rem 1rem;min-width:110px}
+.cpt-stat span{display:block;font-size:.8rem;color:#B9C4D6}
+.cpt-stat b{font-size:1.25rem;color:#F2EFE6}
+.cpt-stat.reste b{color:#FFB3BA}
 
-    canvas_obj.restoreState()
+/* Pastilles des mois */
+.cpt-mois-paye{height:64px;border-radius:10px;background:#173B34;border:1px solid #2F6B5C;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.cpt-mois-paye b{color:#F2EFE6;font-size:1rem;font-weight:600}
+.cpt-mois-paye span{font-size:.8rem;color:#8FE0C4}
+.st-key-cpt_root [class*="st-key-cpt_mois_"] button,
+.st-key-cpt_root [class*="st-key-cpt_mode_"] button{width:100%;border-radius:10px;font-size:1rem;white-space:nowrap}
+.st-key-cpt_root [class*="st-key-cpt_mois_"] button{height:64px}
+.st-key-cpt_root [class*="st-key-cpt_mode_"] button{height:56px}
+.st-key-cpt_root [class*="st-key-cpt_mois_free_"] button,
+.st-key-cpt_root [class*="st-key-cpt_mode_free_"] button{background:#2D2A26 !important;border:1px solid #3D3A35 !important;
+  color:#E8ECF3 !important;font-weight:600}
+.st-key-cpt_root [class*="st-key-cpt_mois_free_"] button:hover,
+.st-key-cpt_root [class*="st-key-cpt_mode_free_"] button:hover{border-color:#FF6B78 !important}
+.st-key-cpt_root [class*="st-key-cpt_mois_part_"] button{background:#4A3A16 !important;border:1px solid #8A6A1F !important;
+  color:#F5C46B !important;font-weight:600}
+.st-key-cpt_root [class*="st-key-cpt_mois_part_"] button:hover{border-color:#F5C46B !important}
+.st-key-cpt_root [class*="st-key-cpt_mois_sel_"] button,
+.st-key-cpt_root [class*="st-key-cpt_mode_sel_"] button{background:#C8323F !important;border:1px solid #FF6B78 !important;
+  color:#FFFFFF !important;font-weight:700}
+.st-key-cpt_root [class*="st-key-cpt_mois_"] button p,
+.st-key-cpt_root [class*="st-key-cpt_mode_"] button p{color:inherit !important}
+.cpt-legende{display:flex;gap:1.2rem;flex-wrap:wrap;font-size:.85rem;color:#B9C4D6;margin:.4rem 0 .2rem}
+.cpt-legende i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:.4rem}
+.cpt-mois-detail{background:#13294B;border:1px solid #223A63;border-radius:10px;padding:.7rem 1rem;color:#B9C4D6;
+  margin:.4rem 0 1rem}
+.cpt-mois-detail b{color:#F2EFE6}
+.cpt-mois-detail b.rouge{color:#FFB3BA}
+
+/* Boutons principaux (rouge, comme la maquette) */
+.st-key-cpt_root button[kind="primary"],
+.st-key-cpt_root button[data-testid="stBaseButton-primary"]{background-color:#C8323F !important;
+  border:1px solid #C8323F !important;color:#FFFFFF !important;font-weight:700;border-radius:10px;min-height:56px;font-size:1.05rem}
+.st-key-cpt_root button[kind="primary"]:hover,
+.st-key-cpt_root button[data-testid="stBaseButton-primary"]:hover{filter:brightness(1.12)}
+.st-key-cpt_root button[kind="primary"] p,
+.st-key-cpt_root button[data-testid="stBaseButton-primary"] p{color:#FFFFFF !important}
+.st-key-cpt_actions button:not([kind="primary"]):not([data-testid="stBaseButton-primary"]){min-height:56px;border-radius:10px;
+  background:#2D2A26 !important;border:1px solid #3D3A35 !important;color:#E8ECF3 !important;font-weight:600}
+.st-key-cpt_actions button:not([kind="primary"]):not([data-testid="stBaseButton-primary"]):hover{border-color:#FF6B78 !important}
+.cpt-reste-note{color:#B9C4D6;font-size:1rem;padding-top:1rem}
+.cpt-reste-note b{color:#F2EFE6}
+
+/* Reçu */
+.cpt-ok{background:#173B34;border:1px solid #2F6B5C;border-radius:12px;padding:1.1rem 1.25rem;margin-bottom:1rem}
+.cpt-ok b{display:block;color:#8FE0C4;font-size:1.2rem;margin-bottom:.4rem}
+.cpt-ok span{color:#F2EFE6;line-height:1.45}
+.cpt-papier{background:#FBF8F1;color:#1D2433;border-radius:6px;padding:2rem 2.25rem;
+  box-shadow:0 16px 40px rgba(0,0,0,.4);max-width:640px;font-family:'Inter',sans-serif}
+.cpt-p-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding-bottom:.9rem;
+  border-bottom:2px solid #1D2433}
+.cpt-p-id{display:flex;align-items:center;gap:.8rem}
+.cpt-p-id img{width:54px;height:54px;object-fit:contain}
+.cpt-p-ecole{font-family:'Lora',serif;font-weight:700;font-size:1.2rem;line-height:1.25;color:#1D2433}
+.cpt-p-num{text-align:right}
+.cpt-p-num b{display:block;font-family:'Lora',serif;font-size:1.4rem;letter-spacing:.06em;color:#1D2433}
+.cpt-p-num span{font-size:.85rem;color:#5B6577}
+.cpt-p-row{display:flex;justify-content:space-between;gap:1rem;padding:.55rem 0;border-bottom:1px dotted #CFC6B3;color:#1D2433}
+.cpt-p-row span{color:#5B6577}
+.cpt-p-total{margin:1rem 0;background:#1D2433;border-radius:6px;padding:.9rem 1.1rem;display:flex;
+  justify-content:space-between;align-items:center}
+.cpt-p-total span,.cpt-p-total b{color:#FBF8F1}
+.cpt-p-total b{font-family:'Lora',serif;font-size:1.8rem}
+.cpt-p-sit{display:flex;gap:1.5rem;flex-wrap:wrap;font-size:.95rem;color:#5B6577}
+.cpt-p-sit b{color:#1D2433}
+.cpt-p-sig{display:flex;justify-content:space-between;gap:2rem;margin-top:2.2rem;font-size:.85rem;color:#5B6577}
+.cpt-p-sig div{width:45%;border-top:1px solid #1D2433;padding-top:.35rem;text-align:center}
+.cpt-p-foot{margin-top:1.2rem;text-align:center;font-size:.8rem;color:#5B6577}
+
+/* Impression : seul le reçu est imprimé */
+@media print{
+  section[data-testid="stSidebar"],header,[data-testid="stHeader"],[data-testid="stToolbar"],
+  .st-key-cpt_actions,.cpt-ok,.cpt-titre,[data-baseweb="tab-list"],h3{display:none !important}
+  .stApp{background:#FFFFFF !important}
+  .cpt-papier{box-shadow:none;max-width:100%}
+}
+</style>
+"""
 
 
-def generer_pdf_bulletins_classe(df_classe, annee_scolaire, trimestre):
+# ==========================================
+# REÇU PDF
+# ==========================================
+def generer_recu_pdf(paiement: dict, total_cumule: float, reste: float, couleur_marine: str, couleur_or: str,
+                     logo_path: str = None, reste_mois: float = None) -> bytes:
     buffer = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        rightMargin=30,
-        leftMargin=30,
-        topMargin=25,
-        bottomMargin=35
-    )
-
-    story = []
+    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=32, leftMargin=32, topMargin=28, bottomMargin=32)
     styles = getSampleStyleSheet()
+    story = []
 
-    style_header_left = ParagraphStyle('HLeft', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=9, leading=12)
-    style_header_right = ParagraphStyle('HRight', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=9, leading=12, alignment=TA_RIGHT)
-    style_title = ParagraphStyle('Title', parent=styles['Heading1'], fontName='Helvetica-Bold', fontSize=14, leading=17, alignment=TA_CENTER, textColor=colors.HexColor(COULEUR_MARINE))
-    style_body = ParagraphStyle('Body', parent=styles['Normal'], fontName='Helvetica', fontSize=10, leading=14)
-    style_body_bold = ParagraphStyle('BodyBold', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=10, leading=14)
+    s_titre = ParagraphStyle("Titre", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=12, leading=15, textColor=colors.HexColor(couleur_marine))
+    s_d = ParagraphStyle("Droite", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=11, leading=14, alignment=TA_RIGHT, textColor=colors.HexColor(couleur_marine))
+    s_l = ParagraphStyle("Gauche", parent=styles["Normal"], fontName="Helvetica", fontSize=9.5, leading=14)
+    s_r = ParagraphStyle("DroiteVal", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9.5, alignment=TA_RIGHT)
 
-    style_cell = ParagraphStyle('Cell', parent=styles['Normal'], fontName='Helvetica', fontSize=8.5, leading=11)
-    style_cell_bold = ParagraphStyle('CellBold', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=8.5, leading=11)
-    style_cell_center = ParagraphStyle('CellCenter', parent=styles['Normal'], fontName='Helvetica', fontSize=8.5, leading=11, alignment=TA_CENTER)
-    style_cell_center_bold = ParagraphStyle('CellCenterBold', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=8.5, leading=11, alignment=TA_CENTER)
+    logo = logo_path or _chemin_logo()
+    bloc_ecole = Paragraph("École Privée Diaratigui COULIBALY<br/><font size=8.5 color='#5B5B5B'>CAP Kalaban-Coro</font>", s_titre)
+    if logo:
+        try:
+            cellule_gauche = Table([[Image(logo, width=44, height=44), bloc_ecole]], colWidths=[52, 288])
+            cellule_gauche.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+        except Exception:
+            cellule_gauche = bloc_ecole
+    else:
+        cellule_gauche = bloc_ecole
 
-    # Style pour Tableau d'honneur aligné à gauche
-    style_th = ParagraphStyle('TableauHonneur', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=11, leading=14, alignment=TA_LEFT, textColor=colors.HexColor(COULEUR_VERT))
+    entete = Table(
+        [[
+            cellule_gauche,
+            Paragraph(f"REÇU<br/><font size=9 color='#5B5B5B'>N° {paiement['numero_recu']}</font>", s_d),
+        ]],
+        colWidths=[340, 190],
+    )
+    entete.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LINEBELOW", (0, 0), (-1, -1), 1.5, colors.HexColor(couleur_marine)),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story.append(entete)
+    story.append(Spacer(1, 10))
+    story.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor(couleur_or)))
+    story.append(Spacer(1, 12))
 
-    total_eleves = len(df_classe)
+    tableau = Table(
+        [
+            ["Élève", f"{paiement['nom']} {paiement['prenom']}"],
+            ["Classe", paiement["classe"]],
+            ["Année scolaire", paiement.get("annee_scolaire", "")],
+            ["Objet", f"Mensualité de {paiement['mois']}"],
+            ["Mode de paiement", paiement["mode_paiement"]],
+            ["Date", _date_fr(paiement["date_paiement"])],
+        ],
+        colWidths=[170, 360],
+    )
+    tableau.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#94A3B8")),
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F2EFE6")),
+        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+        ("PADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.append(tableau)
+    story.append(Spacer(1, 10))
 
-    for i, (_, eleve_obj) in enumerate(df_classe.iterrows()):
-        rang = i + 1
-        sexe_eleve = eleve_obj.get('sexe', 'M')
-        suffix_rang = obtenir_suffixe_rang(rang, sexe_eleve)
+    s_montant = ParagraphStyle("Montant", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=14, leading=18, textColor=colors.white)
+    s_montant_d = ParagraphStyle("MontantD", parent=s_montant, alignment=TA_RIGHT)
+    bandeau = Table(
+        [[Paragraph("Montant reçu", s_montant), Paragraph(formater_fcfa(paiement["montant"]), s_montant_d)]],
+        colWidths=[265, 265],
+    )
+    bandeau.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(couleur_marine)),
+        ("PADDING", (0, 0), (-1, -1), 10),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(bandeau)
+    story.append(Spacer(1, 8))
 
-        notes_actuelles = normaliser_notes(eleve_obj.get("notes"))
-
-        LOGO_PATH = trouver_logo()
-        if LOGO_PATH:
-            try:
-                logo_img = Image(LOGO_PATH, width=50, height=50)
-            except Exception:
-                logo_img = Paragraph(f"<font size=12 color='{COULEUR_MARINE}'><b>EPDC</b></font>", style_cell_center_bold)
+    if reste_mois is not None:
+        if reste_mois > 0:
+            story.append(Paragraph(f"Reste à payer pour {paiement['mois']} : <b>{formater_fcfa(reste_mois)}</b>", s_l))
         else:
-            logo_img = Paragraph(f"<font size=12 color='{COULEUR_MARINE}'><b>EPDC</b></font>", style_cell_center_bold)
+            story.append(Paragraph(f"Mensualité de {paiement['mois']} : <b>soldée</b>", s_l))
+    story.append(Paragraph(
+        f"Total versé à ce jour : <b>{formater_fcfa(total_cumule)}</b> &nbsp;&nbsp;|&nbsp;&nbsp; "
+        f"Reste à payer sur l'année : <b>{formater_fcfa(reste)}</b>", s_l))
+    story.append(Spacer(1, 34))
+    story.append(Table([[Paragraph("Le parent / l'élève", s_l), Paragraph("La comptabilité (cachet)", s_r)]], colWidths=[265, 265]))
+    story.append(Spacer(1, 18))
+    story.append(Paragraph("<font size=8 color='#5B5B5B'>Merci de conserver ce reçu comme justificatif de paiement.</font>", s_l))
 
-        header_right_text = f"ANNÉE SCOLAIRE : {annee_scolaire}<br/><font color='{COULEUR_MARINE}'><b>{trimestre}</b></font>"
-
-        header_data = [
-            [
-                Paragraph("CAP : Kalaban-Coro<br/><b>Ecole Privée : Diaratigui COULIBALY</b><br/>Classe : " + str(eleve_obj['classe']), style_header_left),
-                logo_img,
-                Paragraph(header_right_text, style_header_right)
-            ]
-        ]
-        t_header = Table(header_data, colWidths=[210, 110, 210])
-        t_header.setStyle(TableStyle([
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('ALIGN', (1, 0), (1, 0), 'CENTER'),
-        ]))
-        story.append(t_header)
-        story.append(Spacer(1, 10))
-
-        story.append(Paragraph(f"<u>BULLETIN DE NOTES - {trimestre}</u>", style_title))
-        story.append(Spacer(1, 10))
-
-        story.append(Paragraph(f"<b>Prénom de L'élève :</b> {eleve_obj['prenom']}", style_body))
-        story.append(Paragraph(f"<b>Nom de l'élève :</b> {eleve_obj['nom']}", style_body))
-        story.append(Spacer(1, 10))
-
-        table_data = [
-            [
-                Paragraph("Matière", style_cell_center_bold),
-                Paragraph("Note<br/>classe/20", style_cell_center_bold),
-                Paragraph("Note<br/>compo/40", style_cell_center_bold),
-                Paragraph("Moyenne<br/>/Matière", style_cell_center_bold),
-                Paragraph("Coeff", style_cell_center_bold),
-                Paragraph("Moyenne<br/>coeff/Matière", style_cell_center_bold),
-                Paragraph("Appréciation", style_cell_center_bold)
-            ]
-        ]
-
-        for mat, coef in MATIERES_COEFS.items():
-            m_data = notes_actuelles.get(mat, {})
-            nc = m_data.get("classe")
-            npt = m_data.get("compo")
-
-            txt_nc = fmt_num(nc) if nc is not None else ""
-            txt_np = fmt_num(npt) if npt is not None else ""
-
-            if nc is not None and npt is not None:
-                moy_m = calculer_moyenne_matiere(nc, npt)
-                pts = round(moy_m * coef, 2)
-                txt_moy = fmt_num(moy_m)
-                txt_pts = fmt_num(pts)
-                apprec_mat = attribuer_appreciation(moy_m)
-            else:
-                txt_moy = ""
-                txt_pts = ""
-                apprec_mat = ""
-
-            table_data.append([
-                Paragraph(mat, style_cell_bold),
-                Paragraph(txt_nc, style_cell_center),
-                Paragraph(txt_np, style_cell_center),
-                Paragraph(txt_moy, style_cell_center),
-                Paragraph(str(coef), style_cell_center),
-                Paragraph(txt_pts, style_cell_center_bold),
-                Paragraph(apprec_mat, style_cell)
-            ])
-
-        table_data.append([
-            Paragraph("Total", style_cell_bold),
-            Paragraph("", style_cell),
-            Paragraph("", style_cell),
-            Paragraph("", style_cell),
-            Paragraph(str(TOTAL_COEFFICIENTS), style_cell_center_bold),
-            Paragraph(fmt_num(eleve_obj['total_points']), style_cell_center_bold),
-            Paragraph("", style_cell)
-        ])
-
-        t_notes = Table(table_data, colWidths=[110, 65, 65, 65, 45, 80, 100])
-        t_notes.setStyle(TableStyle([
-            ('GRID', (0, 0), (-1, -1), 0.8, colors.black),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 7),
-            ('TOPPADDING', (0, 0), (-1, -1), 7),
-        ]))
-        story.append(t_notes)
-        story.append(Spacer(1, 14))
-
-        moy_gen = float(eleve_obj['moyenne'])
-        apprec_gen = attribuer_appreciation(moy_gen)
-
-        if moy_gen >= 14:
-            mention = "FELICITATIONS !"
-        elif moy_gen >= 12:
-            mention = "ENCOURAGEMENTS !"
-        else:
-            mention = "PEUT MIEUX FAIRE"
-
-        story.append(Paragraph(f"<b>Moyenne :</b> &nbsp;&nbsp;&nbsp;&nbsp; {fmt_num(moy_gen)} / 20", style_body))
-        story.append(Paragraph(f"<b>Rang :</b> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; {rang} {suffix_rang} / {total_eleves} élèves classés", style_body))
-        story.append(Spacer(1, 4))
-        story.append(Paragraph(f"<b>{mention}</b>", style_body_bold))
-        story.append(Paragraph(f"<b>Appréciation :</b> {apprec_gen} !", style_body))
-
-        # --- Mention Tableau d'honneur alignée à gauche sous l'appréciation ---
-        if moy_gen >= 15.0:
-            story.append(Spacer(1, 4))
-            story.append(Paragraph("<b>🎖️ Tableau d'honneur</b>", style_th))
-
-        story.append(Spacer(1, 16))
-
-        # --- Signature du Directeur uniquement à droite ---
-        t_signatures = Table(
-            [[
-                Paragraph("", style_body),
-                Paragraph("_________________________<br/><b>Signature du Directeur</b>", style_header_right)
-            ]],
-            colWidths=[265, 265]
-        )
-        t_signatures.setStyle(TableStyle([
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ]))
-        story.append(t_signatures)
-
-        if i < total_eleves - 1:
-            story.append(PageBreak())
-
-    doc.build(story, onFirstPage=dessiner_cadre_page, onLaterPages=dessiner_cadre_page)
+    doc.build(story)
     buffer.seek(0)
     return buffer.getvalue()
 
 
+def _prochain_numero_recu(supabase, annee_courante: int) -> str:
+    prefixe = f"REC-{annee_courante}-"
+    try:
+        res = supabase.table("paiements").select("numero_recu").like("numero_recu", f"{prefixe}%").execute()
+        max_seq = 0
+        for row in (res.data or []):
+            num = str(row.get("numero_recu") or "")
+            if num.startswith(prefixe):
+                try:
+                    max_seq = max(max_seq, int(num.split("-")[-1]))
+                except ValueError:
+                    pass
+        return f"{prefixe}{max_seq + 1:04d}"
+    except Exception:
+        return f"{prefixe}{datetime.now().strftime('%H%M%S')}"
+
+
 # ==========================================
-# 7. GESTION DU MODE DE NAVIGATION STREAMLIT
+# CALLBACKS (exécutés avant le rechargement de la page)
 # ==========================================
-query_params = st.query_params
-mode_mobile = query_params.get("mode") == "saisie"
+def _reset_eleve():
+    """Quand on change de classe, on oublie l'élève choisi."""
+    st.session_state["cpt_eleve_sel"] = None
 
-if mode_mobile:
-    bouton_deconnexion()
-    st.title("📱 Saisie des Notes")
-    st.caption("Interface optimisée pour smartphones — accès réservé au personnel administratif")
 
-    eleves_data = charger_eleves_db()
-    if not eleves_data:
-        st.warning("Aucun élève enregistré dans la base de données.")
-        st.stop()
+def _choisir_mois(i: int):
+    st.session_state["cpt_mois"] = i
 
-    df_eleves = pd.DataFrame(eleves_data)
-    classe_sel = st.selectbox("Sélectionner la classe :", CLASSES, key="mob_classe")
-    df_filtrer = df_eleves[df_eleves["classe"] == classe_sel]
 
-    if df_filtrer.empty:
-        st.warning(f"Aucun élève inscrit en {classe_sel}.")
-        st.stop()
+def _choisir_mode(mode: str):
+    st.session_state["cpt_mode"] = mode
 
-    # Fonction pour vérifier si toutes les notes sont renseignées
-    def eleve_notes_completes(eleve):
-        notes = normaliser_notes(eleve.get("notes"))
-        if not notes:
-            return False
-        for mat in MATIERES_COEFS.keys():
-            m_data = notes.get(mat, {})
-            if m_data.get("classe") is None or m_data.get("compo") is None:
-                return False
-        return True
 
-    # Filtrer les élèves non encore entièrement saisis
-    df_restants = df_filtrer[~df_filtrer.apply(eleve_notes_completes, axis=1)]
+def _nouveau_paiement():
+    for cle in ("recu_paiement_actif", "cpt_mois", "cpt_mois_eleve", "cpt_montant_ctx"):
+        st.session_state.pop(cle, None)
+    st.session_state["cpt_eleve_sel"] = None
+    st.session_state["cpt_mode"] = MODES_PAIEMENT[0]
 
-    # Choix d'affichage pour la liste mobile
-    mode_aff_mob = st.radio("Affichage :", ["À saisir", "Tous les élèves"], horizontal=True, key="mob_radio_aff")
-    df_cible = df_restants if mode_aff_mob == "À saisir" else df_filtrer
 
-    if df_cible.empty:
-        if mode_aff_mob == "À saisir":
-            st.success(f"🎉 Tous les élèves de la classe {classe_sel} ont été saisis avec succès !")
-        else:
-            st.warning(f"Aucun élève dans {classe_sel}.")
-        st.stop()
+# ==========================================
+# BLOCS HTML
+# ==========================================
+def _html_fiche_eleve(eleve, sit):
+    initiales = (str(eleve["prenom"])[:1] + str(eleve["nom"])[:1]).upper()
+    return (
+        '<div class="cpt-sum">'
+        f'<div class="cpt-av">{_e(initiales)}</div>'
+        '<div class="cpt-sum-id">'
+        f'<div class="cpt-sum-nom">{_e(eleve["nom"])} {_e(eleve["prenom"])}</div>'
+        f'<div class="cpt-sum-sub">{_e(eleve["classe"])} · Total annuel dû : {_n(sit["du"])} FCFA</div>'
+        '</div>'
+        '<div class="cpt-stats">'
+        f'<div class="cpt-stat"><span>Mois soldés</span><b>{sit["soldes"]} / {len(MOIS_MENSUALITES)}</b></div>'
+        f'<div class="cpt-stat"><span>Total versé</span><b>{_n(sit["verse"])} F</b></div>'
+        f'<div class="cpt-stat reste"><span>Reste à payer</span><b>{_n(sit["reste"])} F</b></div>'
+        '</div></div>'
+    )
 
-    eleve_options = {f"{row['nom']} {row['prenom']}": row for _, row in df_cible.iterrows()}
-    nom_eleve_sel = st.selectbox("Sélectionner l'élève :", list(eleve_options.keys()), key="mob_eleve_sel")
-    eleve_obj = eleve_options[nom_eleve_sel]
 
-    # Récupération des notes en base
-    notes_actuelles = normaliser_notes(eleve_obj.get("notes"))
-
-    st.subheader(f"Élève : {eleve_obj['nom']} {eleve_obj['prenom']}")
-
-    with st.form("form_saisie_mobile_complet"):
-        nouv_notes = {}
-
-        for mat, coef in MATIERES_COEFS.items():
-            m_data = notes_actuelles.get(mat, {})
-            
-            # Si une note existe déjà en base, on l'affiche. Sinon, None garde le champ TOTALEMENT VIDE
-            val_cl = float(m_data.get("classe")) if m_data.get("classe") is not None else None
-            val_co = float(m_data.get("compo")) if m_data.get("compo") is not None else None
-
-            st.markdown(f"**{mat}** *(Coef: {coef})*")
-            col_cl, col_co = st.columns(2)
-
-            with col_cl:
-                # Utilisation de clés dynamiques par élève pour vider les champs lors du changement d'élève
-                nc = st.number_input("Classe /20", value=val_cl, step=0.5, key=f"m_cl_{mat}_{eleve_obj['id']}")
-            with col_co:
-                npt = st.number_input("Compo /40", value=val_co, step=0.5, key=f"m_cp_{mat}_{eleve_obj['id']}")
-
-            if nc is not None and npt is not None:
-                moy_m = calculer_moyenne_matiere(nc, npt)
-                st.caption(f"Moyenne : {fmt_num(moy_m)} / 20")
-            else:
-                st.caption("Moyenne : -- / 20")
-
-            st.markdown("---")
-            nouv_notes[mat] = {"classe": nc, "compo": npt}
-
-        btn_valider = st.form_submit_button("Enregistrer toutes les notes 💾", use_container_width=True, type="primary")
-
-    if btn_valider:
-        # 1. Vérification des champs vides
-        champs_vides = [
-            mat for mat, v in nouv_notes.items() 
-            if v["classe"] is None or v["compo"] is None
-        ]
-
-        # 2. Vérification stricte des dépassements avec identification de la matière
-        erreurs_notes = verifier_limites_notes(nouv_notes)
-
-        if erreurs_notes:
-            st.error("❌ **Note hors limites — enregistrement bloqué.** Veuillez revérifier et corriger la saisie :\n\n" + "\n".join(erreurs_notes))
-        elif champs_vides:
-            st.error(f"❌ **Champs manquants :** Veuillez remplir toutes les notes.\nMatières incomplètes : **{', '.join(champs_vides)}**")
-        else:
-            # Enregistrement direct et fluide dans Supabase
-            if sauvegarder_eleve_db(eleve_obj["id"], eleve_obj["nom"], eleve_obj["prenom"], eleve_obj["classe"], eleve_obj.get("sexe", "M"), nouv_notes):
-                st.success(f"✅ Notes de {eleve_obj['prenom']} {eleve_obj['nom']} enregistrées avec succès !")
-                st.rerun()
-
-else:
-    LOGO_FICHIER = trouver_logo()
-    if LOGO_FICHIER:
-        col_logo, col_nom = st.sidebar.columns([1, 2.2])
-        with col_logo:
-            st.image(LOGO_FICHIER, use_container_width=True)
-        with col_nom:
-            st.markdown(
-                '<div style="padding-top:0.4rem; font-family:\'Lora\',serif; font-size:1.02rem; '
-                'font-weight:700; color:#F2EFE6; line-height:1.25;">École Privée<br/>Diaratigui COULIBALY</div>',
-                unsafe_allow_html=True
-            )
+def _html_recu(paiement, total_cumule, reste, reste_mois, logo_path=None):
+    logo = _logo_base64(logo_path)
+    img = f'<img src="{logo}" alt="Logo">' if logo else ""
+    lignes = [
+        ("Élève", f'{paiement["nom"]} {paiement["prenom"]}'),
+        ("Classe", paiement["classe"]),
+        ("Année scolaire", paiement.get("annee_scolaire", "")),
+        ("Objet", f'Mensualité de {paiement["mois"]}'),
+        ("Mode de paiement", paiement["mode_paiement"]),
+        ("Date", _date_fr(paiement["date_paiement"])),
+    ]
+    rows = "".join(f'<div class="cpt-p-row"><span>{_e(k)}</span><b>{_e(v)}</b></div>' for k, v in lignes)
+    if reste_mois > 0:
+        ligne_mois = f'<div>Reste pour {_e(paiement["mois"])} : <b>{_n(reste_mois)} FCFA</b></div>'
     else:
-        st.sidebar.markdown(
-            '<div class="marque-ecole"><div class="nom">École Privée<br/>Diaratigui COULIBALY</div>'
-            '<div class="lieu">CAP Kalaban-Coro</div></div>',
-            unsafe_allow_html=True
+        ligne_mois = f'<div>Mensualité de {_e(paiement["mois"])} : <b>soldée</b></div>'
+    return (
+        '<div class="cpt-papier">'
+        '<div class="cpt-p-head">'
+        f'<div class="cpt-p-id">{img}<div class="cpt-p-ecole">École Privée<br>Diaratigui COULIBALY</div></div>'
+        f'<div class="cpt-p-num"><b>REÇU</b><span>N° {_e(paiement["numero_recu"])}</span></div>'
+        '</div>'
+        f'{rows}'
+        f'<div class="cpt-p-total"><span>Montant reçu</span><b>{_n(paiement["montant"])} FCFA</b></div>'
+        f'<div class="cpt-p-sit">{ligne_mois}'
+        f'<div>Total versé à ce jour : <b>{_n(total_cumule)} FCFA</b></div>'
+        f'<div>Reste sur l\'année : <b>{_n(reste)} FCFA</b></div></div>'
+        '<div class="cpt-p-sig"><div>Le parent / l\'élève</div><div>La comptabilité (cachet)</div></div>'
+        '<div class="cpt-p-foot">Merci de conserver ce reçu comme justificatif de paiement.</div>'
+        '</div>'
+    )
+
+
+# ==========================================
+# ONGLET 1 : ENCAISSER UNE MENSUALITÉ
+# ==========================================
+def _ecran_recu(recu, paye, tarifs, couleur_marine, couleur_or, logo_path=None):
+    st.subheader("Reçu de paiement")
+    sit = _situation_eleve(recu["eleve_id"], recu["classe"], paye, tarifs)
+    mois_info = next((m for m in sit["par_mois"] if m["mois"] == recu["mois"]), None)
+    reste_mois = mois_info["reste"] if mois_info else 0.0
+    pdf_bytes = generer_recu_pdf(recu, sit["verse"], sit["reste"], couleur_marine, couleur_or,
+                                 logo_path=logo_path, reste_mois=reste_mois)
+
+    col_g, col_d = st.columns([1, 2], gap="large")
+    with col_g:
+        if reste_mois > 0:
+            detail = f" Il reste <b>{_n(reste_mois)} FCFA</b> à payer pour ce mois."
+        else:
+            detail = " Le mois est entièrement soldé."
+        st.markdown(
+            f'<div class="cpt-ok"><b>✓ Paiement enregistré</b><span>Versement de {_e(recu["mois"])} pour '
+            f'{_e(recu["nom"])} {_e(recu["prenom"])}.{detail}</span></div>',
+            unsafe_allow_html=True,
         )
-
-    bouton_deconnexion()
-
-    # ------------------------------------------
-    # CONFIGURATION DES BULLETINS (BARRE LATÉRALE)
-    # ------------------------------------------
-    st.sidebar.markdown("### ⚙️ Bulletins de configuration")
-    annee_scolaire_globale = st.sidebar.text_input("Année Scolaire", value="2025-2026", key="cfg_annee")
-    trimestre_global = st.sidebar.selectbox(
-        "Période / Trimestre",
-        ["1er TRIMESTRE", "2ème TRIMESTRE", "3ème TRIMESTRE"],
-        key="cfg_trimestre"
-    )
-    st.sidebar.markdown("---")
-
-    # ------------------------------------------
-    # NAVIGATION
-    # ------------------------------------------
-    st.sidebar.title("Navigation :")
-    menu = st.sidebar.radio(
-        "Menu principal",
-        ["Gestion des Élèves", "Saisie des Notes", "Génération Bulletins", "Historique", "Statistiques","Comptabilité"],
-        label_visibility="collapsed"
-    )
-
-    eleves_data = charger_eleves_db()
-    df_eleves = pd.DataFrame(eleves_data) if eleves_data else pd.DataFrame()
-
-    # ------------------------------------------
-    # ONGLET 1 : GESTION DES ÉLÈVES
-    # ------------------------------------------
-    if menu == "Gestion des Élèves":
-        st.title("👨‍🎓 Gestion des Élèves")
-
-        tab_ajout, tab_liste, tab_modif, tab_import = st.tabs(["Ajouter un élève", "Liste des élèves", "Modifier / Supprimer", "Importer une liste"])
-
-        with tab_ajout:
-            st.subheader("Inscrire un nouvel élève")
-            with st.form("form_ajout_eleve"):
-                col1, col2 = st.columns(2)
-                with col1:
-                    nom = st.text_input("Nom de l'élève").strip().upper()
-                    prenom = st.text_input("Prénom de l'élève").strip().title()
-                with col2:
-                    classe = st.selectbox("Classe", CLASSES_COMPTA)
-                    sexe = st.selectbox("Sexe", ["M", "F"])
-
-                btn_ajouter = st.form_submit_button("Enregistrer l'élève", type="primary")
-
-                if btn_ajouter:
-                    if not nom or not prenom:
-                        st.error("Le nom et le prénom sont obligatoires.")
-                    else:
-                        notes_vides = {m: {"classe": None, "compo": None} for m in MATIERES_COEFS.keys()}
-                        if sauvegarder_eleve_db(None, nom, prenom, classe, sexe, notes_vides):
-                            st.success(f"Élève {prenom} {nom} ajouté avec succès !")
-                            st.rerun()
-
-        with tab_liste:
-            st.subheader("Effectif global")
-            if df_eleves.empty:
-                st.info("Aucun élève enregistré.")
-            else:
-                classe_filtre = st.selectbox("Filtrer par classe :", ["Toutes"] + CLASSES_COMPTA)
-                df_aff = df_eleves if classe_filtre == "Toutes" else df_eleves[df_eleves["classe"] == classe_filtre]
-
-                st.write(f"Total : **{len(df_aff)}** élève(s)")
-                st.dataframe(
-                    df_aff[["nom", "prenom", "classe", "sexe"]],
-                    use_container_width=True,
-                    hide_index=True
-                )
-
-        with tab_modif:
-            st.subheader("Modifier ou supprimer un élève")
-            if df_eleves.empty:
-                st.info("Aucun élève à modifier.")
-            else:
-                eleve_dict = {f"{r['nom']} {r['prenom']} ({r['classe']})": r for _, r in df_eleves.iterrows()}
-                choix = st.selectbox("Sélectionner l'élève :", list(eleve_dict.keys()))
-                e_sel = eleve_dict[choix]
-
-                col_m1, col_m2 = st.columns(2)
-                with col_m1:
-                    n_nom = st.text_input("Nom", value=e_sel["nom"]).strip().upper()
-                    n_prenom = st.text_input("Prénom", value=e_sel["prenom"]).strip().title()
-                with col_m2:
-                    n_classe = st.selectbox("Classe", CLASSES_COMPTA, index=CLASSES_COMPTA.index(e_sel["classe"]) if e_sel["classe"] in CLASSES_COMPTA else 0)
-                    n_sexe = st.selectbox("Sexe", ["M", "F"], index=0 if e_sel.get("sexe") == "M" else 1)
-
-                col_b1, col_b2 = st.columns(2)
-                with col_b1:
-                    if st.button("Mettre à jour ✏️", use_container_width=True):
-                        if modifier_infos_eleve_db(e_sel["id"], n_nom, n_prenom, n_classe, n_sexe):
-                            st.success("Informations mises à jour !")
-                            st.rerun()
-                with col_b2:
-                    if st.button("Supprimer l'élève ❌", use_container_width=True):
-                        if supprimer_eleve_db(e_sel["id"]):
-                            st.success("Élève supprimé !")
-                            st.rerun()
-
-        with tab_import:
-            st.subheader("Importer une liste d'élèves")
-            st.caption(
-                "Pratique pour inscrire d'un coup toute une classe (maternelle, 1er cycle…). "
-                "Une ligne par élève, au format : NOM;Prénom;Sexe (le sexe est facultatif, M par défaut). "
-                "Vous pouvez aussi copier-coller directement depuis Excel (colonnes Nom, Prénom, Sexe)."
+        with st.container(key="cpt_actions"):
+            if st.button("Imprimer le reçu", type="primary", use_container_width=True, key="cpt_print"):
+                components.html("<script>window.parent.print();</script>", height=0)
+            st.download_button(
+                "Télécharger en PDF", data=pdf_bytes, file_name=f"{recu['numero_recu']}.pdf",
+                mime="application/pdf", use_container_width=True, key="cpt_pdf",
             )
-            classe_imp = st.selectbox("Classe des élèves à importer", CLASSES_COMPTA, key="imp_classe")
-            version_imp = st.session_state.get("imp_version", 0)
-            texte_imp = st.text_area(
-                "Liste des élèves", height=220, key=f"imp_texte_{version_imp}",
-                placeholder="COULIBALY;Aminata;F\nTRAORÉ;Moussa;M\nKEITA;Fatoumata;F",
+            st.button("Nouveau paiement", use_container_width=True, key="cpt_nouveau", on_click=_nouveau_paiement)
+    with col_d:
+        st.markdown(_html_recu(recu, sit["verse"], sit["reste"], reste_mois, logo_path), unsafe_allow_html=True)
+
+
+def _ecran_encaissement(supabase, df_eleves, classes, paye, tarifs, annee_scolaire, trimestre, utilisateur):
+    st.subheader("Encaisser une mensualité")
+
+    if df_eleves.empty:
+        st.warning("Aucun élève enregistré.")
+        return
+
+    st.session_state.setdefault("cpt_mode", MODES_PAIEMENT[0])
+
+    with st.container(key="cpt_card"):
+        # ---- Choix de la classe + recherche dynamique de l'élève ----
+        c_classe, c_eleve = st.columns([1, 2.2], gap="medium")
+        with c_classe:
+            classe_f = st.selectbox(
+                "Classe", ["Toutes les classes"] + list(classes), key="cpt_classe_f", on_change=_reset_eleve,
             )
 
-            deja_inscrits = set()
-            if not df_eleves.empty:
-                deja_inscrits = {
-                    (str(r["nom"]).upper(), str(r["prenom"]).title(), r["classe"])
-                    for _, r in df_eleves.iterrows()
-                }
+        df_f = df_eleves if classe_f == "Toutes les classes" else df_eleves[df_eleves["classe"] == classe_f]
+        df_f = df_f.sort_values(["nom", "prenom"])
 
-            nouveaux, doublons, erreurs_imp = [], [], []
-            for i, ligne in enumerate(texte_imp.splitlines(), start=1):
-                ligne = ligne.strip()
-                if not ligne:
-                    continue
-                morceaux = [p.strip() for p in ligne.replace("\t", ";").replace(",", ";").split(";")]
-                if len(morceaux) < 2 or not morceaux[0] or not morceaux[1]:
-                    erreurs_imp.append(f"Ligne {i} : « {ligne} » (il faut au moins NOM;Prénom)")
-                    continue
-                sexe_imp = (morceaux[2].upper()[:1] if len(morceaux) > 2 and morceaux[2] else "M")
-                if sexe_imp not in ("M", "F"):
-                    erreurs_imp.append(f"Ligne {i} : sexe « {morceaux[2]} » invalide (utilisez M ou F)")
-                    continue
-                nom_imp, prenom_imp = morceaux[0].upper(), morceaux[1].title()
-                if (nom_imp, prenom_imp, classe_imp) in deja_inscrits or any(
-                    n["nom"] == nom_imp and n["prenom"] == prenom_imp for n in nouveaux
-                ):
-                    doublons.append(f"{nom_imp} {prenom_imp}")
-                    continue
-                nouveaux.append({"nom": nom_imp, "prenom": prenom_imp, "classe": classe_imp, "sexe": sexe_imp})
+        options = {}
+        for _, r in df_f.iterrows():
+            etiquette = f"{r['nom']} {r['prenom']} — {r['classe']}"
+            if etiquette in options:
+                etiquette = f"{etiquette} (#{r['id']})"
+            options[etiquette] = r
 
-            if erreurs_imp:
-                st.error("Lignes ignorées :\n\n" + "\n".join(f"• {e}" for e in erreurs_imp))
-            if doublons:
-                st.warning(f"Déjà inscrits dans {classe_imp} (ignorés) : " + ", ".join(doublons))
-            if nouveaux:
-                st.markdown(f"**{len(nouveaux)}** élève(s) prêt(s) à être inscrit(s) en **{classe_imp}** :")
-                st.dataframe(pd.DataFrame(nouveaux)[["nom", "prenom", "sexe"]], use_container_width=True, hide_index=True)
-                if st.button(f"Importer {len(nouveaux)} élève(s)", type="primary", key="btn_importer"):
-                    notes_vides_imp = {m: {"classe": None, "compo": None} for m in MATIERES_COEFS.keys()}
-                    lignes_db = [dict(n, notes=notes_vides_imp, total_points=0.0, moyenne=0.0) for n in nouveaux]
-                    try:
-                        supabase.table("eleves").insert(lignes_db).execute()
-                        st.session_state["imp_version"] = version_imp + 1
-                        st.success(f"{len(nouveaux)} élève(s) inscrit(s) en {classe_imp}.")
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"❌ Échec de l'importation : {e}")
-
-    # ------------------------------------------
-    # ONGLET 2 : SAISIE DES NOTES
-    # ------------------------------------------
-    elif menu == "Saisie des Notes":
-        st.title("📝 Saisie des Notes")
-        st.caption(f"Période active : **{trimestre_global}** | Année Scolaire : **{annee_scolaire_globale}**")
-
-        if df_eleves.empty:
-            st.warning("Veuillez d'abord ajouter des élèves dans la section 'Gestion des Élèves'.")
-        else:
-            classe_saisie = st.selectbox("Choisir la classe :", CLASSES)
-            df_c = df_eleves[df_eleves["classe"] == classe_saisie]
-
-            if df_c.empty:
-                st.info(f"Aucun élève en {classe_saisie}.")
-            else:
-                eleves_options = {f"{r['nom']} {r['prenom']}": r for _, r in df_c.iterrows()}
-                eleve_nom = st.selectbox("Choisir l'élève :", list(eleves_options.keys()))
-                eleve_courant = eleves_options[eleve_nom]
-
-                st.markdown(f"### Élève : **{eleve_courant['nom']} {eleve_courant['prenom']}**")
-
-                notes_act = normaliser_notes(eleve_courant.get("notes"))
-
-                with st.form("form_saisie_notes_desktop"):
-                    nouvelles_notes = {}
-                    st.markdown("---")
-
-                    for mat, coef in MATIERES_COEFS.items():
-                        m_data = notes_act.get(mat, {})
-                        v_cl = float(m_data.get("classe")) if m_data.get("classe") is not None else None
-                        v_co = float(m_data.get("compo")) if m_data.get("compo") is not None else None
-
-                        col_mat, col_cl, col_co = st.columns([2, 1, 1])
-                        with col_mat:
-                            st.markdown(f"**{mat}** *(Coef {coef})*")
-                        with col_cl:
-                            nc = st.number_input(f"Classe /20 ({mat})", value=v_cl, step=0.5, label_visibility="collapsed", key=f"d_cl_{mat}_{eleve_courant['id']}")
-                        with col_co:
-                            npt = st.number_input(f"Compo /40 ({mat})", value=v_co, step=0.5, label_visibility="collapsed", key=f"d_cp_{mat}_{eleve_courant['id']}")
-
-                        nouvelles_notes[mat] = {"classe": nc, "compo": npt}
-
-                    btn_sauvegarder = st.form_submit_button("Enregistrer les notes 💾", type="primary")
-
-                    if btn_sauvegarder:
-                        erreurs_notes = verifier_limites_notes(nouvelles_notes)
-                        if erreurs_notes:
-                            st.error("❌ **Note hors limites — enregistrement bloqué.** Veuillez revérifier et corriger la saisie :\n\n" + "\n".join(erreurs_notes))
-                        elif sauvegarder_eleve_db(eleve_courant["id"], eleve_courant["nom"], eleve_courant["prenom"], eleve_courant["classe"], eleve_courant.get("sexe", "M"), nouvelles_notes):
-                            st.success("Notes enregistrées avec succès !")
-                            st.rerun()
-
-    # ------------------------------------------
-    # ONGLET 3 : GÉNÉRATION BULLETINS
-    # ------------------------------------------
-    elif menu == "Génération Bulletins":
-        st.title("📄 Génération des Bulletins")
-
-        if df_eleves.empty:
-            st.warning("Aucun élève disponible.")
-        else:
-            col_a1, col_a2 = st.columns(2)
-            with col_a1:
-                st.info(f"📅 **Année scolaire sélectionnée :** {annee_scolaire_globale}")
-            with col_a2:
-                st.info(f"🏆 **Période sélectionnée :** {trimestre_global}")
-
-            classe_bulletin = st.selectbox("Sélectionner la Classe :", CLASSES)
-
-            df_cb = df_eleves[df_eleves["classe"] == classe_bulletin].copy()
-
-            if df_cb.empty:
-                st.info(f"Aucun élève enregistré pour la classe {classe_bulletin}.")
-            else:
-                # Recalcul et tri par moyenne décroissante
-                df_cb["moyenne"] = df_cb["notes"].apply(lambda n: calculer_bilan_eleve(n)[1])
-                df_cb["total_points"] = df_cb["notes"].apply(lambda n: calculer_bilan_eleve(n)[0])
-                df_cb = df_cb.sort_values(by="moyenne", ascending=False).reset_index(drop=True)
-
-                st.subheader(f"Classement provisoire — {classe_bulletin}")
-                st.dataframe(
-                    df_cb[["nom", "prenom", "sexe", "total_points", "moyenne"]],
-                    use_container_width=True
-                )
-
-                st.markdown("---")
-                col_b1, col_b2, col_b3 = st.columns(3)
-
-                with col_b1:
-                    pdf_bytes = generer_pdf_bulletins_classe(df_cb, annee_scolaire_globale, trimestre_global)
-                    st.download_button(
-                        label="📥 Télécharger le PDF de la classe",
-                        data=pdf_bytes,
-                        file_name=f"Bulletins_{classe_bulletin}_{trimestre_global.replace(' ', '_')}.pdf",
-                        mime="application/pdf",
-                        type="primary",
-                        use_container_width=True
-                    )
-
-                with col_b2:
-                    if st.button("📦 Archiver ces bulletins", use_container_width=True):
-                        deja = deja_archive_db(annee_scolaire_globale, trimestre_global, classe_bulletin)
-                        if deja:
-                            st.warning("Des bulletins pour cette période existent déjà dans l'historique.")
-                            if st.button("Écraser et ré-archiver", key="btn_ecraser"):
-                                if archiver_bulletins_db(df_cb, annee_scolaire_globale, trimestre_global, ecraser=True):
-                                    st.success("Archivage mis à jour avec succès !")
-                        else:
-                            if archiver_bulletins_db(df_cb, annee_scolaire_globale, trimestre_global, ecraser=False):
-                                st.success("Bulletins archivés avec succès !")
-
-                with col_b3:
-                    if st.button("🔒 Clôturer et réinitialiser ce trimestre", use_container_width=True):
-                        st.session_state["confirmer_reset_trimestre"] = classe_bulletin
-
-                if st.session_state.get("confirmer_reset_trimestre") == classe_bulletin:
-                    st.warning(
-                        f"⚠️ Cette action va **effacer toutes les notes** des {len(df_cb)} élève(s) de **{classe_bulletin}** "
-                        f"pour repartir sur un trimestre vierge. Assure-toi d'avoir bien téléchargé et archivé les bulletins "
-                        f"du **{trimestre_global}** avant de continuer. Cette action est irréversible."
-                    )
-                    c_oui, c_non = st.columns(2)
-                    with c_oui:
-                        if st.button("✅ Oui, clôturer et réinitialiser", type="primary", use_container_width=True, key="btn_reset_oui"):
-                            if reinitialiser_notes_classe_db(df_cb["id"].tolist()):
-                                st.session_state.pop("confirmer_reset_trimestre", None)
-                                st.success(f"Les notes de {classe_bulletin} ont été réinitialisées. Tu peux démarrer la saisie du trimestre suivant.")
-                                st.rerun()
-                    with c_non:
-                        if st.button("Annuler", use_container_width=True, key="btn_reset_non"):
-                            st.session_state.pop("confirmer_reset_trimestre", None)
-                            st.rerun()
-
-    # ------------------------------------------
-    # ONGLET 4 : HISTORIQUE
-    # ------------------------------------------
-    elif menu == "Historique":
-        st.title("📚 Historique des Bulletins")
-
-        col_h1, col_h2, col_h3 = st.columns(3)
-        with col_h1:
-            h_annee = st.text_input("Année scolaire (ex: 2025-2026)", value=annee_scolaire_globale)
-        with col_h2:
-            h_trim = st.selectbox("Trimestre", ["Tous", "1er TRIMESTRE", "2ème TRIMESTRE", "3ème TRIMESTRE"])
-        with col_h3:
-            h_classe = st.selectbox("Classe", ["Toutes"] + CLASSES)
-
-        f_trim = None if h_trim == "Tous" else h_trim
-        f_classe = None if h_classe == "Toutes" else h_classe
-        f_annee = h_annee.strip() if h_annee.strip() else None
-
-        historique = charger_historique_db(annee=f_annee, trimestre=f_trim, classe=f_classe)
-
-        if not historique:
-            st.info("Aucun enregistrement d'historique trouvé pour ces critères.")
-        else:
-            df_hist = pd.DataFrame(historique)
-            st.write(f"Total des registres trouvés : **{len(df_hist)}**")
-            st.dataframe(
-                df_hist[["annee_scolaire", "trimestre", "classe", "nom", "prenom", "rang", "moyenne", "total_points"]],
-                use_container_width=True,
-                hide_index=True
+        with c_eleve:
+            choix = st.selectbox(
+                "Élève (tapez quelques lettres : la liste se filtre au fur et à mesure)",
+                list(options.keys()), index=None, placeholder="Tapez le nom de l'élève…", key="cpt_eleve_sel",
             )
 
-    # ------------------------------------------
-    # ONGLET 5 : STATISTIQUES
-    # ------------------------------------------
-    elif menu == "Statistiques":
-        st.title("📊 Statistiques et Indicateurs Clés")
-
-        if df_eleves.empty:
-            st.warning("Aucune donnée disponible pour établir des statistiques.")
-        else:
-            st.subheader("1. Vue Globale de l'Établissement")
-
-            # Recalcul des moyennes pour tous les élèves
-            # Les statistiques de notes ne concernent que les classes à bulletins (pas la maternelle / 1er cycle)
-            df_stats = df_eleves[df_eleves["classe"].isin(CLASSES)].copy()
-            df_stats["moyenne"] = df_stats["notes"].apply(lambda n: calculer_bilan_eleve(n)[1])
-
-            col_s1, col_s2, col_s3, col_s4 = st.columns(4)
-
-            with col_s1:
-                st.metric("Total Élèves", len(df_stats))
-            with col_s2:
-                nb_m = len(df_stats[df_stats["sexe"] == "M"])
-                st.metric("Garçons (M)", nb_m)
-            with col_s3:
-                nb_f = len(df_stats[df_stats["sexe"] == "F"])
-                st.metric("Filles (F)", nb_f)
-            with col_s4:
-                moy_globale = df_stats["moyenne"].mean() if not df_stats.empty else 0.0
-                st.metric("Moyenne Générale", f"{moy_globale:.2f} / 20")
-
-            st.markdown("---")
-            st.subheader("2. Répartition par Genre")
-
-            # Graphique de répartition des sexes
-            genre_counts = df_stats["sexe"].value_counts().reset_index()
-            genre_counts.columns = ["Sexe", "Nombre"]
-            genre_counts["Sexe"] = genre_counts["Sexe"].map({"M": "Garçons", "F": "Filles"})
-
-            st.bar_chart(data=genre_counts.set_index("Sexe"), use_container_width=True)
-
-            st.markdown("---")
-            st.subheader("3. Performances Moyennes par Classe")
-
-            # Moyenne générale par classe
-            moyennes_classe = df_stats.groupby("classe")["moyenne"].mean().reset_index()
-            moyennes_classe.columns = ["Classe", "Moyenne Générale"]
-
-            st.dataframe(
-                moyennes_classe.style.format({"Moyenne Générale": "{:.2f}"}),
-                use_container_width=True,
-                hide_index=True
+        if not options:
+            st.markdown('<div class="cpt-vide">Aucun élève dans cette classe.</div>', unsafe_allow_html=True)
+            return
+        if choix is None:
+            st.markdown(
+                f'<div class="cpt-vide">{len(options)} élève(s) dans la liste. Choisissez une classe pour réduire la liste, '
+                'puis tapez le nom : la situation de paiement et le formulaire de saisie apparaîtront ici.</div>',
+                unsafe_allow_html=True,
             )
+            return
 
-            st.bar_chart(data=moyennes_classe.set_index("Classe"), use_container_width=True)
+        eleve = options[choix]
+        eleve_id = str(eleve["id"])
+        classe_eleve = eleve["classe"]
 
-            st.markdown("---")
-            st.subheader("4. Taux de Réussite par Classe (Moyenne >= 10/20)")
+        # ---- Situation de l'élève ----
+        sit = _situation_eleve(eleve_id, classe_eleve, paye, tarifs)
+        st.markdown(_html_fiche_eleve(eleve, sit), unsafe_allow_html=True)
 
-            taux_reussite = []
-            for c in CLASSES:
-                df_c = df_stats[df_stats["classe"] == c]
-                tot = len(df_c)
-                if tot > 0:
-                    admis = len(df_c[df_c["moyenne"] >= 10.0])
-                    pct = (admis / tot) * 100
+        libres = [i for i, m in enumerate(sit["par_mois"]) if m["reste"] > 0]
+        idx = st.session_state.get("cpt_mois")
+        if st.session_state.get("cpt_mois_eleve") != eleve_id:
+            idx = None
+        if idx is None or sit["par_mois"][idx]["reste"] <= 0:
+            idx = libres[0] if libres else None
+        st.session_state["cpt_mois"] = idx
+        st.session_state["cpt_mois_eleve"] = eleve_id
+
+        # ---- Mois concerné ----
+        st.markdown('<div class="cpt-lbl" style="margin-top:.8rem">Mois concerné</div>', unsafe_allow_html=True)
+        cols_mois = st.columns(len(MOIS_MENSUALITES), gap="small")
+        for i, pm in enumerate(sit["par_mois"]):
+            mois = pm["mois"]
+            partiel = pm["verse"] > 0 and pm["reste"] > 0
+            with cols_mois[i]:
+                if pm["reste"] <= 0:
+                    st.markdown(f'<div class="cpt-mois-paye"><b>{mois}</b><span>Payé</span></div>', unsafe_allow_html=True)
                 else:
-                    admis = 0
-                    pct = 0.0
-                taux_reussite.append({"Classe": c, "Total Élèves": tot, "Admis (>=10)": admis, "Taux de Réussite (%)": round(pct, 2)})
-
-            df_taux = pd.DataFrame(taux_reussite)
-            st.dataframe(
-                df_taux.style.format({"Taux de Réussite (%)": "{:.2f}%"}),
-                use_container_width=True,
-                hide_index=True
-            )
-    elif menu == "Comptabilité":
-        afficher_comptabilite(
-            supabase=supabase,
-            df_eleves=df_eleves,
-            classes=CLASSES_COMPTA,
-            annee_scolaire=annee_scolaire_globale,
-            trimestre=trimestre_global,
-            utilisateur=st.session_state.get("utilisateur", "directeur"),
-            couleur_marine=COULEUR_MARINE,
-            couleur_or=COULEUR_OR,
-            logo_path=trouver_logo(),
+                    etat = "sel" if i == idx else ("part" if partiel else "free")
+                    st.button(
+                        f"◐ {mois}" if partiel else mois, key=f"cpt_mois_{etat}_{i}", use_container_width=True,
+                        on_click=_choisir_mois, args=(i,),
+                    )
+        st.markdown(
+            '<div class="cpt-legende"><span><i style="background:#2F6B5C"></i>Payé</span>'
+            '<span><i style="background:#8A6A1F"></i>◐ Paiement partiel</span>'
+            '<span><i style="background:#3D3A35"></i>À payer</span>'
+            '<span><i style="background:#C8323F"></i>Sélectionné</span></div>',
+            unsafe_allow_html=True,
         )
+
+        if idx is None:
+            st.success("✅ Toutes les mensualités de cet élève sont soldées.")
+            return
+
+        pm = sit["par_mois"][idx]
+        mois_choisi = pm["mois"]
+        st.markdown(
+            f'<div class="cpt-mois-detail">{mois_choisi} : dû <b>{_n(pm["du"])} FCFA</b> · déjà versé '
+            f'<b>{_n(pm["verse"])} FCFA</b> · reste <b class="rouge">{_n(pm["reste"])} FCFA</b></div>',
+            unsafe_allow_html=True,
+        )
+
+        # Le montant proposé = ce qu'il reste à payer pour le mois (modifiable)
+        ctx = (eleve_id, idx, int(pm["reste"]))
+        if st.session_state.get("cpt_montant_ctx") != ctx:
+            st.session_state["cpt_montant"] = int(pm["reste"])
+            st.session_state["cpt_montant_ctx"] = ctx
+
+        # ---- Montant / Date / Mode ----
+        c_montant, c_date, c_mode = st.columns([1, 1, 2.4], gap="medium")
+        with c_montant:
+            montant = st.number_input(
+                "Montant versé (FCFA)", min_value=0, max_value=int(pm["reste"]), step=500, key="cpt_montant",
+                help="Maximum : le reste à payer du mois. Un versement partiel est possible.",
+            )
+        with c_date:
+            date_paiement = st.date_input("Date du paiement", value=datetime.now().date(), format="DD/MM/YYYY", key="cpt_date")
+        with c_mode:
+            st.markdown('<div class="cpt-lbl">Mode de paiement</div>', unsafe_allow_html=True)
+            cols_mode = st.columns(len(MODES_PAIEMENT), gap="small")
+            for j, mode in enumerate(MODES_PAIEMENT):
+                with cols_mode[j]:
+                    etat = "sel" if st.session_state["cpt_mode"] == mode else "free"
+                    st.button(mode, key=f"cpt_mode_{etat}_{j}", use_container_width=True, on_click=_choisir_mode, args=(mode,))
+
+        # ---- Validation ----
+        c_btn, c_note = st.columns([1.3, 1.7], gap="medium")
+        with c_btn:
+            valider = st.button("Enregistrer le paiement et générer le reçu", type="primary", use_container_width=True, key="cpt_submit")
+        with c_note:
+            reste_mois_apres = max(0.0, pm["reste"] - float(montant))
+            st.markdown(
+                f'<div class="cpt-reste-note">Reste pour {mois_choisi} après ce paiement : <b>{_n(reste_mois_apres)} FCFA</b></div>',
+                unsafe_allow_html=True,
+            )
+
+        if valider:
+            if montant <= 0:
+                st.error("Le montant doit être supérieur à 0.")
+                return
+            payload = {
+                "numero_recu": _prochain_numero_recu(supabase, datetime.now().year),
+                "eleve_id": eleve_id,
+                "nom": eleve["nom"],
+                "prenom": eleve["prenom"],
+                "classe": classe_eleve,
+                "annee_scolaire": annee_scolaire,
+                "trimestre": trimestre,
+                "mois": mois_choisi,
+                "montant": float(montant),
+                "mode_paiement": st.session_state["cpt_mode"],
+                "date_paiement": str(date_paiement),
+                "caissier": utilisateur,
+            }
+            try:
+                supabase.table("paiements").insert(payload).execute()
+            except Exception as e:
+                st.error(f"❌ Échec de l'enregistrement du paiement : {e}")
+                return
+            st.session_state["recu_paiement_actif"] = payload
+            st.rerun()
+
+
+# ==========================================
+# ONGLET 2 : JOURNAL DES PAIEMENTS
+# ==========================================
+def _onglet_journal(paiements_annee, classes, annee_scolaire):
+    st.subheader("Journal des paiements")
+    if not paiements_annee:
+        st.info("Aucun paiement enregistré pour cette année scolaire.")
+        return
+
+    df_j = pd.DataFrame(paiements_annee)
+    c1, c2, c3 = st.columns(3, gap="medium")
+    with c1:
+        f_classe = st.selectbox("Classe", ["Toutes les classes"] + list(classes), key="jr_classe")
+    with c2:
+        f_mois = st.selectbox("Mois", ["Tous les mois"] + MOIS_MENSUALITES, key="jr_mois")
+    with c3:
+        f_nom = st.text_input("Nom, prénom ou N° reçu (Entrée pour filtrer)", key="jr_nom").strip().lower()
+
+    if f_classe != "Toutes les classes":
+        df_j = df_j[df_j["classe"] == f_classe]
+    if f_mois != "Tous les mois":
+        df_j = df_j[df_j["mois"] == f_mois]
+    if f_nom:
+        masque = (
+            df_j["nom"].astype(str).str.lower().str.contains(f_nom, na=False)
+            | df_j["prenom"].astype(str).str.lower().str.contains(f_nom, na=False)
+            | df_j["numero_recu"].astype(str).str.lower().str.contains(f_nom, na=False)
+        )
+        df_j = df_j[masque]
+
+    m1, m2 = st.columns(2)
+    m1.metric("Total encaissé", formater_fcfa(float(df_j["montant"].astype(float).sum()) if not df_j.empty else 0))
+    m2.metric("Nombre de paiements", len(df_j))
+
+    if df_j.empty:
+        st.info("Aucun paiement pour ces critères.")
+        return
+    df_aff = df_j[["date_paiement", "numero_recu", "nom", "prenom", "classe", "mois", "montant", "mode_paiement"]].rename(columns={
+        "date_paiement": "Date", "numero_recu": "N° reçu", "nom": "Nom", "prenom": "Prénom",
+        "classe": "Classe", "mois": "Mois", "montant": "Montant (FCFA)", "mode_paiement": "Mode",
+    })
+    st.dataframe(df_aff, use_container_width=True, hide_index=True)
+    st.download_button(
+        "Exporter le journal (CSV)",
+        data=df_aff.to_csv(index=False).encode("utf-8-sig"),
+        file_name=f"journal_paiements_{annee_scolaire}.csv",
+        mime="text/csv",
+        key="jr_csv",
+    )
+
+
+# ==========================================
+# ONGLET 3 : SITUATION PAR CLASSE
+# ==========================================
+STYLES_CELLULES = {
+    "ok": "background-color:#173B34;color:#8FE0C4",
+    "part": "background-color:#4A3A16;color:#F5C46B",
+    "non": "background-color:#4A1E24;color:#FFB3BA",
+    "na": "",
+}
+STYLE_STATUT = {"Soldé": STYLES_CELLULES["ok"], "Partiel": STYLES_CELLULES["part"], "Impayé": STYLES_CELLULES["non"]}
+FILTRES_STATUT = [
+    "Tous les élèves",
+    "N'ont pas payé (impayés + partiels)",
+    "Impayés (rien versé)",
+    "Partiels",
+    "Soldés",
+]
+
+
+def _onglet_situation(df_eleves, classes, paye, tarifs):
+    st.subheader("Situation par classe")
+    if df_eleves.empty:
+        st.info("Aucun élève enregistré.")
+        return
+
+    c1, c2, c3 = st.columns([1, 1, 1.4], gap="medium")
+    with c1:
+        classe = st.selectbox("Classe", list(classes), key="sit_classe")
+    with c2:
+        mois_sel = st.selectbox("Mois", [TOUS_LES_MOIS] + MOIS_MENSUALITES, key="sit_mois")
+        cumul = False
+        if mois_sel != TOUS_LES_MOIS:
+            cumul = st.checkbox("Cumul depuis octobre jusqu'à ce mois", key="sit_cumul")
+    with c3:
+        filtre = st.selectbox("Afficher", FILTRES_STATUT, key="sit_filtre")
+
+    if mois_sel == TOUS_LES_MOIS:
+        mois_cons = MOIS_MENSUALITES
+    elif cumul:
+        mois_cons = MOIS_MENSUALITES[: MOIS_MENSUALITES.index(mois_sel) + 1]
+    else:
+        mois_cons = [mois_sel]
+
+    df_c = df_eleves[df_eleves["classe"] == classe].sort_values(["nom", "prenom"])
+    if df_c.empty:
+        st.info(f"Aucun élève inscrit en {classe}.")
+        return
+
+    lignes, etats, lignes_csv = [], [], []
+    for _, r in df_c.iterrows():
+        sit = _situation_eleve(r["id"], classe, paye, tarifs, mois_cons)
+        statut = _statut(sit)
+        ligne, etat = {"Nom": r["nom"], "Prénom": r["prenom"]}, {}
+        ligne_csv = {"Nom": r["nom"], "Prénom": r["prenom"]}
+        for pm in sit["par_mois"]:
+            m = pm["mois"]
+            if pm["du"] <= 0:
+                ligne[m], etat[m] = "—", "na"
+            elif pm["reste"] <= 0:
+                ligne[m], etat[m] = f"✓ {_n(pm['verse'])}", "ok"
+            elif pm["verse"] > 0:
+                ligne[m], etat[m] = f"{_n(pm['verse'])} / {_n(pm['du'])}", "part"
+            else:
+                ligne[m], etat[m] = "—", "non"
+            ligne_csv[m] = int(pm["verse"])
+        reglés = f"{sit['soldes']}/{len(mois_cons)}"
+        ligne.update({"Mois réglés": reglés, "Dû": _n(sit["du"]), "Versé": _n(sit["verse"]), "Reste": _n(sit["reste"]), "Statut": statut})
+        ligne_csv.update({"Mois réglés": reglés, "Dû": int(sit["du"]), "Versé": int(sit["verse"]), "Reste": int(sit["reste"]), "Statut": statut})
+        lignes.append(ligne)
+        etats.append(etat)
+        lignes_csv.append(ligne_csv)
+
+    df_tab = pd.DataFrame(lignes)
+    df_etat = pd.DataFrame(etats)
+    df_csv = pd.DataFrame(lignes_csv)
+
+    # ---- Indicateurs de la classe (avant filtre d'affichage) ----
+    total_du = sum(float(x["Dû"]) for x in lignes_csv)
+    total_verse = sum(float(x["Versé"]) for x in lignes_csv)
+    total_reste = sum(float(x["Reste"]) for x in lignes_csv)
+    taux = (total_verse / total_du * 100) if total_du else 0.0
+    nb = df_tab["Statut"].value_counts()
+
+    libelle_periode = mois_sel if not cumul else f"octobre → {mois_sel}"
+    st.caption(f"Période analysée : **{libelle_periode}** · Classe : **{classe}** · {len(df_c)} élève(s)")
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Attendu", formater_fcfa(total_du))
+    k2.metric("Encaissé", formater_fcfa(total_verse))
+    k3.metric("Reste à encaisser", formater_fcfa(total_reste))
+    k4.metric("Taux de recouvrement", f"{taux:.1f} %")
+    k5, k6, k7 = st.columns(3)
+    k5.metric("Soldés", int(nb.get("Soldé", 0)))
+    k6.metric("Paiements partiels", int(nb.get("Partiel", 0)))
+    k7.metric("Impayés (rien versé)", int(nb.get("Impayé", 0)))
+
+    # ---- Filtre ----
+    if filtre == FILTRES_STATUT[1]:
+        masque = df_tab["Statut"].isin(["Impayé", "Partiel"])
+    elif filtre == FILTRES_STATUT[2]:
+        masque = df_tab["Statut"] == "Impayé"
+    elif filtre == FILTRES_STATUT[3]:
+        masque = df_tab["Statut"] == "Partiel"
+    elif filtre == FILTRES_STATUT[4]:
+        masque = df_tab["Statut"] == "Soldé"
+    else:
+        masque = pd.Series(True, index=df_tab.index)
+
+    df_vue = df_tab[masque]
+    st.markdown(f"**{len(df_vue)}** élève(s) affiché(s) sur {len(df_tab)}")
+    if df_vue.empty:
+        st.info("Aucun élève ne correspond à ce filtre.")
+        return
+
+    css = pd.DataFrame("", index=df_vue.index, columns=df_vue.columns)
+    for m in mois_cons:
+        css[m] = df_etat.loc[df_vue.index, m].map(STYLES_CELLULES)
+    css["Statut"] = df_vue["Statut"].map(STYLE_STATUT)
+    st.dataframe(df_vue.style.apply(lambda _: css, axis=None), use_container_width=True, hide_index=True)
+
+    st.download_button(
+        "Télécharger cette liste (CSV)",
+        data=df_csv[masque].to_csv(index=False).encode("utf-8-sig"),
+        file_name=f"situation_{classe.replace(' ', '_')}.csv",
+        mime="text/csv",
+        key="sit_csv",
+    )
+
+    # ---- Vue d'ensemble de tous les niveaux ----
+    with st.expander("Voir toutes les classes"):
+        resume = []
+        for c in classes:
+            df_cl = df_eleves[df_eleves["classe"] == c]
+            du = ver = reste = 0.0
+            for _, r in df_cl.iterrows():
+                s = _situation_eleve(r["id"], c, paye, tarifs)
+                du += s["du"]
+                ver += s["verse"]
+                reste += s["reste"]
+            resume.append({
+                "Classe": c, "Effectif": len(df_cl), "Attendu": int(du), "Encaissé": int(ver),
+                "Reste": int(reste), "Recouvrement (%)": round(ver / du * 100, 1) if du else 0.0,
+            })
+        st.dataframe(pd.DataFrame(resume), use_container_width=True, hide_index=True)
+
+
+# ==========================================
+# ONGLET 4 : TARIFS MENSUELS PAR CLASSE
+# ==========================================
+def _onglet_tarifs(supabase, classes, annee_scolaire, tarifs, tarifs_ok):
+    st.subheader("Montant dû chaque mois, par classe")
+    st.caption(
+        "Modifiez ici ce que chaque élève d'une classe doit payer chaque mois. "
+        "Le « reste à payer » se calcule automatiquement : dû − déjà versé."
+    )
+    if not tarifs_ok:
+        st.warning(
+            "La table `tarifs_mensualites` est introuvable dans Supabase : les montants par défaut "
+            f"({_n(MENSUALITE_FCFA)} FCFA) sont utilisés. Exécutez ce script une seule fois dans "
+            "Supabase → SQL Editor, puis rechargez la page :"
+        )
+        st.code(SQL_TARIFS, language="sql")
+
+    classe = st.selectbox("Classe", list(classes), key="tar_classe")
+    version = st.session_state.get("tar_version", 0)
+    df_base = pd.DataFrame({
+        "Mois": MOIS_MENSUALITES,
+        "Montant dû (FCFA)": [int(_tarif(tarifs, classe, m)) for m in MOIS_MENSUALITES],
+    })
+    edite = st.data_editor(
+        df_base, key=f"tar_ed_{classe}_{version}", hide_index=True, use_container_width=True,
+        disabled=["Mois"],
+        column_config={"Montant dû (FCFA)": st.column_config.NumberColumn(min_value=0, step=500, format="%d")},
+    )
+    total = int(pd.to_numeric(edite["Montant dû (FCFA)"], errors="coerce").fillna(0).sum())
+    st.caption(f"Total annuel pour {classe} : **{_n(total)} FCFA**")
+
+    appliquer_tous = st.checkbox("Appliquer ces montants à toutes les classes", key="tar_toutes")
+    if st.button("Enregistrer les montants", type="primary", key="tar_save"):
+        cibles = list(classes) if appliquer_tous else [classe]
+        lignes = []
+        for c in cibles:
+            for _, r in edite.iterrows():
+                montant = pd.to_numeric(r["Montant dû (FCFA)"], errors="coerce")
+                lignes.append({
+                    "annee_scolaire": annee_scolaire, "classe": c, "mois": r["Mois"],
+                    "montant": int(0 if pd.isna(montant) else montant),
+                })
+        try:
+            supabase.table("tarifs_mensualites").upsert(lignes, on_conflict="annee_scolaire,classe,mois").execute()
+        except Exception as e:
+            st.error(f"❌ Échec de l'enregistrement des montants : {e}")
+            return
+        st.session_state["tar_version"] = version + 1
+        st.success("Montants enregistrés.")
+        st.rerun()
+
+
+# ==========================================
+# POINT D'ENTRÉE
+# ==========================================
+def afficher_comptabilite(
+    supabase,
+    df_eleves: pd.DataFrame,
+    classes: list,
+    annee_scolaire: str,
+    trimestre: str,
+    utilisateur: str,
+    couleur_marine: str = "#13294B",
+    couleur_or: str = "#C89B3C",
+    logo_path: str = None,
+):
+    st.markdown(CSS_COMPTA, unsafe_allow_html=True)
+
+    with st.container(key="cpt_root"):
+        st.markdown(
+            '<div class="cpt-titre">'
+            '<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#C89B3C" stroke-width="1.6" '
+            'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+            '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/>'
+            '<path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>'
+            '<h1>Comptabilité</h1></div>',
+            unsafe_allow_html=True,
+        )
+
+        tab_enc, tab_sit, tab_jour, tab_tar = st.tabs([
+            "Encaisser une mensualité",
+            "Situation par classe",
+            "Journal des paiements",
+            "Montants par classe",
+        ])
+
+        try:
+            res = (
+                supabase.table("paiements")
+                .select("*")
+                .eq("annee_scolaire", annee_scolaire)
+                .order("created_at", desc=True)
+                .execute()
+            )
+            paiements_annee = res.data or []
+        except Exception as e:
+            st.error(f"Erreur de lecture de `paiements` : {e}")
+            paiements_annee = []
+
+        tarifs, tarifs_ok = _charger_tarifs(supabase, annee_scolaire)
+        paye = _paye_par_mois(paiements_annee)
+
+        with tab_enc:
+            recu_actif = st.session_state.get("recu_paiement_actif")
+            if recu_actif:
+                _ecran_recu(recu_actif, paye, tarifs, couleur_marine, couleur_or, logo_path)
+            else:
+                _ecran_encaissement(supabase, df_eleves, classes, paye, tarifs, annee_scolaire, trimestre, utilisateur)
+
+        with tab_jour:
+            _onglet_journal(paiements_annee, classes, annee_scolaire)
+
+        with tab_sit:
+            _onglet_situation(df_eleves, classes, paye, tarifs)
+
+        with tab_tar:
+            _onglet_tarifs(supabase, classes, annee_scolaire, tarifs, tarifs_ok)
