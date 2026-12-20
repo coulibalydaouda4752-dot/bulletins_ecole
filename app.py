@@ -1,6 +1,9 @@
 import io
 import os
 import json
+import base64
+import html as _html
+from urllib.parse import quote
 import hashlib
 import textwrap
 import pandas as pd
@@ -255,15 +258,222 @@ def exiger_authentification():
 
 
 def bouton_deconnexion():
+    """ Bouton de déconnexion, placé en bas de la barre latérale. """
+    with st.sidebar.container(key="sb_logout"):
+        if st.button("Se déconnecter", icon=":material/logout:", use_container_width=True, key="btn_logout"):
+            st.session_state["authentifie"] = False
+            st.session_state.pop("utilisateur", None)
+            st.rerun()
+
+
+# ------------------------------------------
+# BARRE LATÉRALE (design « moderne centrée »)
+# ------------------------------------------
+_ICONES_MENU = [
+    # (chemin SVG, dans l'ordre du menu)
+    "<path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><circle cx='9' cy='7' r='4'/><path d='M22 21v-2a4 4 0 0 0-3-3.87'/><path d='M16 3.13a4 4 0 0 1 0 7.75'/>",
+    "<path d='M12 20h9'/><path d='M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z'/>",
+    "<path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><path d='M14 2v6h6'/><path d='M16 13H8'/><path d='M16 17H8'/><path d='M10 9H8'/>",
+    "<circle cx='12' cy='12' r='10'/><path d='M12 6v6l4 2'/>",
+    "<path d='M3 3v18h18'/><path d='M7 16v-5'/><path d='M12 16V8'/><path d='M17 16v-3'/>",
+    "<path d='M20 12V8H6a2 2 0 0 1 0-4h12v4'/><path d='M4 6v12a2 2 0 0 0 2 2h14v-4'/><path d='M18 12a2 2 0 0 0 0 4h4v-4Z'/>",
+]
+
+LIBELLES_PERIODE = {
+    "1er TRIMESTRE": "1er trim.",
+    "2ème TRIMESTRE": "2e trim.",
+    "3ème TRIMESTRE": "3e trim.",
+}
+
+
+def _icone_svg_uri(chemin, couleur):
+    svg = (
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + couleur +
+        "' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>" + chemin + "</svg>"
+    )
+    return 'url("data:image/svg+xml;utf8,' + quote(svg, safe="/:='") + '")'
+
+
+def _sel_options(cle, suffixe="", n=None):
+    """ Sélecteurs des options d'un st.radio, compatibles avec plusieurs versions de Streamlit. """
+    base = f'section[data-testid="stSidebar"] .st-key-{cle} [role="radiogroup"]'
+    if n is None:
+        anciens = f'{base} > label{suffixe}'
+        nouveaux = f'{base} > div > label{suffixe}'
+    else:
+        anciens = f'{base} > label:nth-child({n}){suffixe}'
+        nouveaux = f'{base} > div:nth-child({n}) > label{suffixe}'
+    return anciens + ",\n    " + nouveaux
+
+
+def _sel_options_interne(cle, interne, suffixe="", n=None):
+    """ Même chose, mais pour un élément à l'intérieur de l'option. """
+    base = f'section[data-testid="stSidebar"] .st-key-{cle} [role="radiogroup"]'
+    if n is None:
+        anciens = f'{base} > label {interne}{suffixe}'
+        nouveaux = f'{base} > div > label {interne}{suffixe}'
+    else:
+        anciens = f'{base} > label:nth-child({n}) {interne}{suffixe}'
+        nouveaux = f'{base} > div:nth-child({n}) > label {interne}{suffixe}'
+    return anciens + ",\n    " + nouveaux
+
+
+_CERCLE = 'div:not(:has([data-testid="stMarkdownContainer"])):not([data-testid="stMarkdownContainer"])'
+_TEXTE = '[data-testid="stMarkdownContainer"]'
+_COCHE = ':has(input:checked)'
+
+
+def injecter_css_barre_laterale():
+    regles = []
+
+    def r(selecteur, corps):
+        regles.append(f"    {selecteur} {{ {corps} }}")
+
+    # ---- Contrôle segmenté « Période » ----
+    base_seg = 'section[data-testid="stSidebar"] .st-key-sb_session [role="radiogroup"]'
+    r(base_seg, "display:flex !important; flex-direction:row !important; flex-wrap:nowrap !important; align-items:stretch !important; gap:4px; box-sizing:border-box; padding:4px; border-radius:12px; background:rgba(0,0,0,.25);")
+    r(f"{base_seg} > div", "flex:1; margin:0 !important;")
+    r(f"{base_seg} > label", "flex:1 1 0 !important; min-width:0;")
+    r(f"{base_seg} > div > label", "width:100%;")
+    r(_sel_options("sb_session"), "display:flex !important; align-items:center; box-sizing:border-box; justify-content:center; height:38px; margin:0 !important; padding:0 !important; border-radius:8px; cursor:pointer; transition:background .15s;")
+    r(_sel_options_interne("sb_session", _CERCLE), "display:none !important;")
+    r(_sel_options_interne("sb_session", "p"), "font-size:.85rem !important; font-weight:600 !important; color:#C7D2E4 !important; white-space:nowrap; margin:0 !important;")
+    r(_sel_options("sb_session", ":hover"), "background:rgba(255,255,255,.08);")
+    r(_sel_options("sb_session", _COCHE), "background:#D9AE4E !important;")
+    r(_sel_options("sb_session", _COCHE + " p"), "color:#13294B !important; font-weight:700 !important;")
+
+    # ---- Navigation ----
+    base_nav = 'section[data-testid="stSidebar"] .st-key-sb_nav [role="radiogroup"]'
+    r(base_nav, "display:flex !important; flex-direction:column !important; align-items:stretch !important; gap:2px;")
+    r(f"{base_nav} > div", "width:100% !important;")
+    r(_sel_options("sb_nav"), "width:100% !important; box-sizing:border-box; position:relative; display:flex !important; align-items:center; gap:12px; height:48px; margin:0 !important; padding:0 12px 0 7px !important; border-radius:12px; cursor:pointer; transition:background .15s;")
+    r(_sel_options_interne("sb_nav", _CERCLE), "display:none !important;")
+    r(_sel_options_interne("sb_nav", "> div"), "flex:1; margin:0 !important; position:static !important;")
+    r(_sel_options_interne("sb_nav", "p"), "font-size:.97rem !important; font-weight:500 !important; color:#D5DDEA !important; margin:0 !important;")
+    r(_sel_options("sb_nav", "::before"), "content:''; flex:none; width:34px; height:34px; border-radius:9px; background-color:rgba(255,255,255,.07); background-repeat:no-repeat; background-position:center; background-size:19px;")
+    r(_sel_options("sb_nav", "::after"), "content:''; flex:none; width:6px; height:6px; border-radius:50%; background:transparent;")
+    r(_sel_options("sb_nav", ":hover"), "background:rgba(255,255,255,.06);")
+    r(_sel_options("sb_nav", _COCHE), "background:rgba(255,255,255,.09);")
+    r(_sel_options("sb_nav", _COCHE + " p"), "color:#FFFFFF !important; font-weight:700 !important;")
+    r(_sel_options("sb_nav", _COCHE + "::before"), "background-color:#D9AE4E !important;")
+    r(_sel_options("sb_nav", _COCHE + "::after"), "background:#E3B95A !important;")
+    # Séparateur « Finances » avant le 6e élément (Comptabilité)
+    r(_sel_options("sb_nav", n=6), "margin-top:44px !important;")
+    r(_sel_options_interne("sb_nav", "> div", "::before", n=6),
+      "content:'Finances'; position:absolute; left:0; right:0; top:-34px; padding:12px 0 0 8px; border-top:1px solid rgba(255,255,255,.1); font-size:.7rem; font-weight:700; letter-spacing:.16em; text-transform:uppercase; color:#E3B95A;")
+    # Icônes
+    for i, chemin in enumerate(_ICONES_MENU, start=1):
+        r(_sel_options("sb_nav", "::before", n=i), f"background-image:{_icone_svg_uri(chemin, '#9FB0CB')};")
+        r(_sel_options("sb_nav", _COCHE + "::before", n=i), f"background-image:{_icone_svg_uri(chemin, '#13294B')} !important;")
+
+    css_radios = "\n".join(regles)
+
+    css = """
+    <style>
+    section[data-testid="stSidebar"] {
+        background: radial-gradient(120% 30% at 50% 0%, #1C3868 0%, rgba(28,56,104,0) 70%),
+                    linear-gradient(180deg, #112445 0%, #0D1D39 100%) !important;
+        border-right: 1px solid rgba(200,155,60,.28);
+    }
+    .sb-brand { display:flex; flex-direction:column; align-items:center; text-align:center; padding: .4rem 0 0 0; }
+    .sb-logo { width:92px; height:92px; box-sizing:border-box; padding:3px; border-radius:24px;
+               background:linear-gradient(135deg,#E3B95A,#8C6A22); box-shadow:0 8px 24px rgba(0,0,0,.4); }
+    .sb-logo img { display:block; width:100%; height:100%; object-fit:cover; border-radius:21px; background:#fff; }
+    .sb-logo .sb-initiale { width:100%; height:100%; border-radius:21px; background:#13294B;
+               display:flex; align-items:center; justify-content:center;
+               font-family:'Lora',serif; font-weight:700; font-size:2.2rem; color:#E3B95A !important; }
+    .sb-nom { margin-top:16px; max-width:250px; font-family:'Lora',serif; font-weight:700; font-size:1.19rem;
+              line-height:1.25; color:#FFFFFF !important; }
+    .sb-tag { margin-top:8px; font-size:.7rem; font-weight:700; letter-spacing:.18em; text-transform:uppercase;
+              color:#E3B95A !important; }
+    .sb-user { display:flex; align-items:center; gap:10px; margin:22px 0 6px 0; padding:8px;
+               border-radius:999px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.09); }
+    .sb-avatar { flex:none; width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+                 background:linear-gradient(135deg,#E3B95A,#C89B3C); font-family:'Lora',serif; font-weight:700;
+                 font-size:1rem; color:#13294B !important; }
+    .sb-user .sb-qui { line-height:1.2; }
+    .sb-user .sb-role { font-size:.95rem; font-weight:700; color:#FFFFFF !important; }
+    .sb-user .sb-etat { display:flex; align-items:center; gap:6px; font-size:.75rem; color:#B7C3D8 !important; }
+    .sb-user .sb-point { width:7px; height:7px; border-radius:50%; background:#4ADE80; }
+    .sb-label { margin:22px 0 8px 8px; font-size:.7rem; font-weight:700; letter-spacing:.16em;
+                text-transform:uppercase; color:#E3B95A !important; }
+
+    section[data-testid="stSidebar"] .st-key-sb_session {
+        padding:16px; border-radius:16px; background:rgba(255,255,255,.05);
+        border:1px solid rgba(255,255,255,.09); margin-top:16px;
+    }
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stTextInput"] label p {
+        font-size:.7rem !important; font-weight:700 !important; letter-spacing:.16em; text-transform:uppercase; color:#E3B95A !important;
+    }
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stTextInput"] [data-baseweb="input"],
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stTextInput"] [data-testid="stTextInputRootElement"] {
+        background:rgba(0,0,0,.22) !important; border:1px solid rgba(255,255,255,.12) !important; border-radius:10px !important;
+    }
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stTextInput"] { width:100% !important; }
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stTextInput"] [data-baseweb="input"] { box-sizing:border-box; width:100% !important; }
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stTextInput"] [data-baseweb="base-input"] {
+        background:transparent !important; border:0 !important;
+    }
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stTextInput"] input {
+        font-family:'Lora',serif !important; font-weight:700 !important; font-size:1.45rem !important;
+        height:48px; background:transparent !important; border:0 !important; color:#FFFFFF !important;
+    }
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stRadio"] > label p {
+        font-size:.85rem !important; font-weight:600 !important; color:#B7C3D8 !important;
+    }
+
+__RADIOS__
+
+    section[data-testid="stSidebar"] .st-key-sb_nav .element-container,
+    section[data-testid="stSidebar"] .st-key-sb_nav [data-testid="stElementContainer"],
+    section[data-testid="stSidebar"] .st-key-sb_nav [data-testid="stRadio"],
+    section[data-testid="stSidebar"] .st-key-sb_nav [role="radiogroup"],
+    section[data-testid="stSidebar"] .st-key-sb_session .element-container,
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stElementContainer"],
+    section[data-testid="stSidebar"] .st-key-sb_session [data-testid="stRadio"],
+    section[data-testid="stSidebar"] .st-key-sb_session [role="radiogroup"] { width:100% !important; }
+
+    section[data-testid="stSidebar"] .st-key-sb_logout { margin-top:18px; padding-top:12px; border-top:1px solid rgba(255,255,255,.1); }
+    section[data-testid="stSidebar"] .st-key-sb_logout button {
+        background:transparent !important; border:0 !important; height:44px; justify-content:flex-start; padding:0 12px; border-radius:10px;
+    }
+    section[data-testid="stSidebar"] .st-key-sb_logout button p { color:#C7D2E4 !important; font-weight:600; }
+    section[data-testid="stSidebar"] .st-key-sb_logout button:hover { background:rgba(255,255,255,.07) !important; }
+    section[data-testid="stSidebar"] .st-key-sb_logout button:hover p { color:#FFFFFF !important; }
+    </style>
+    """.replace("__RADIOS__", css_radios)
+    st.markdown(css, unsafe_allow_html=True)
+
+
+def _logo_data_uri(chemin):
+    try:
+        with open(chemin, "rb") as f:
+            donnees = base64.b64encode(f.read()).decode("ascii")
+    except OSError:
+        return None
+    ext = os.path.splitext(chemin)[1].lower()
+    mime = "image/png" if ext == ".png" else "image/jpeg"
+    return f"data:{mime};base64,{donnees}"
+
+
+def afficher_marque_et_utilisateur(logo_path):
+    uri = _logo_data_uri(logo_path) if logo_path else None
+    if uri:
+        logo_html = f'<img src="{uri}" alt="Logo de l\'école"/>'
+    else:
+        logo_html = '<div class="sb-initiale">É</div>'
+    nom_user = str(st.session_state.get("utilisateur", "")).strip() or "Utilisateur"
+    initiale = _html.escape(nom_user[:1].upper())
+    nom_user = _html.escape(nom_user.title())
     st.sidebar.markdown(
-        f'<div style="font-size:0.85rem; color:#D9CFAE; margin-bottom:0.4rem;">Connecté : '
-        f'<b>{st.session_state.get("utilisateur", "")}</b></div>',
+        f'<div class="sb-brand"><div class="sb-logo">{logo_html}</div>'
+        f'<div class="sb-nom">École Privée Diaratigui COULIBALY</div>'
+        f'<div class="sb-tag">Gestion scolaire</div></div>'
+        f'<div class="sb-user"><div class="sb-avatar">{initiale}</div>'
+        f'<div class="sb-qui"><div class="sb-role">{nom_user}</div>'
+        f'<div class="sb-etat"><span class="sb-point"></span>Connecté</div></div></div>',
         unsafe_allow_html=True
     )
-    if st.sidebar.button("🔒 Se déconnecter", use_container_width=True):
-        st.session_state["authentifie"] = False
-        st.session_state.pop("utilisateur", None)
-        st.rerun()
 
 
 exiger_authentification()
@@ -900,47 +1110,34 @@ if mode_mobile:
                 st.rerun()
 
 else:
-    LOGO_FICHIER = trouver_logo()
-    if LOGO_FICHIER:
-        col_logo, col_nom = st.sidebar.columns([1, 2.2])
-        with col_logo:
-            st.image(LOGO_FICHIER, use_container_width=True)
-        with col_nom:
-            st.markdown(
-                '<div style="padding-top:0.4rem; font-family:\'Lora\',serif; font-size:1.02rem; '
-                'font-weight:700; color:#F2EFE6; line-height:1.25;">École Privée<br/>Diaratigui COULIBALY</div>',
-                unsafe_allow_html=True
-            )
-    else:
-        st.sidebar.markdown(
-            '<div class="marque-ecole"><div class="nom">École Privée<br/>Diaratigui COULIBALY</div>'
-            '<div class="lieu">CAP Kalaban-Coro</div></div>',
-            unsafe_allow_html=True
-        )
-
-    bouton_deconnexion()
+    injecter_css_barre_laterale()
+    afficher_marque_et_utilisateur(trouver_logo())
 
     # ------------------------------------------
     # CONFIGURATION DES BULLETINS (BARRE LATÉRALE)
     # ------------------------------------------
-    st.sidebar.markdown("### ⚙️ Bulletins de configuration")
-    annee_scolaire_globale = st.sidebar.text_input("Année Scolaire", value="2025-2026", key="cfg_annee")
-    trimestre_global = st.sidebar.selectbox(
-        "Période / Trimestre",
-        ["1er TRIMESTRE", "2ème TRIMESTRE", "3ème TRIMESTRE"],
-        key="cfg_trimestre"
-    )
-    st.sidebar.markdown("---")
+    with st.sidebar.container(key="sb_session"):
+        annee_scolaire_globale = st.text_input("Année scolaire", value="2025-2026", key="cfg_annee")
+        trimestre_global = st.radio(
+            "Période",
+            list(LIBELLES_PERIODE.keys()),
+            format_func=lambda v: LIBELLES_PERIODE[v],
+            horizontal=True,
+            key="cfg_trimestre"
+        )
 
     # ------------------------------------------
     # NAVIGATION
     # ------------------------------------------
-    st.sidebar.title("Navigation :")
-    menu = st.sidebar.radio(
-        "Menu principal",
-        ["Gestion des Élèves", "Saisie des Notes", "Génération Bulletins", "Historique", "Statistiques","Comptabilité"],
-        label_visibility="collapsed"
-    )
+    st.sidebar.markdown('<div class="sb-label">Navigation</div>', unsafe_allow_html=True)
+    with st.sidebar.container(key="sb_nav"):
+        menu = st.radio(
+            "Menu principal",
+            ["Gestion des Élèves", "Saisie des Notes", "Génération Bulletins", "Historique", "Statistiques", "Comptabilité"],
+            label_visibility="collapsed"
+        )
+
+    bouton_deconnexion()
 
     eleves_data = charger_eleves_db()
     df_eleves = pd.DataFrame(eleves_data) if eleves_data else pd.DataFrame()
