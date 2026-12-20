@@ -20,7 +20,6 @@ MOIS_MENSUALITES = [
     "Octobre", "Novembre", "Décembre", "Janvier", "Février",
     "Mars", "Avril", "Mai", "Juin",
 ]
-MENSUALITE_FCFA = 15000  # montant par défaut tant qu'aucun tarif n'est défini pour une classe
 MODES_PAIEMENT = ["Espèces", "Orange Money", "Virement", "Chèque"]
 TOUS_LES_MOIS = "Année complète"
 
@@ -29,7 +28,7 @@ SQL_TARIFS = """create table if not exists tarifs_mensualites (
   annee_scolaire text not null,
   classe text not null,
   mois text not null,
-  montant numeric not null default 15000,
+  montant numeric not null default 0,
   unique (annee_scolaire, classe, mois)
 );
 alter table tarifs_mensualites disable row level security;"""
@@ -99,7 +98,23 @@ def _charger_tarifs(supabase, annee_scolaire):
 
 
 def _tarif(tarifs, classe, mois):
-    return tarifs.get(classe, {}).get(mois, MENSUALITE_FCFA)
+    """Montant dû pour un mois : celui défini par l'administration (0 si rien n'est défini)."""
+    return tarifs.get(classe, {}).get(mois, 0)
+
+
+def _classe_configuree(tarifs, classe):
+    """Vrai si l'administration a défini les montants de cette classe."""
+    return bool(tarifs.get(classe))
+
+
+def _html_alerte_montants(classe):
+    return (
+        '<div class="cpt-alerte">'
+        f'<b>Le montant à payer pour la classe {_e(classe)} n\'est pas encore défini.</b><br>'
+        'Ouvrez l\'onglet <b>Montants par classe</b>, fixez les montants de cette classe, '
+        'puis revenez ici. (Si ce tableau n\'apparaît pas, suivez les instructions affichées dans cet onglet.)'
+        '</div>'
+    )
 
 
 def _paye_par_mois(paiements):
@@ -209,6 +224,17 @@ div[data-baseweb="popover"] ul[role="listbox"] li:hover{background:#2F2D2A !impo
   color:#FFFFFF !important;font-weight:700}
 .st-key-cpt_root [class*="st-key-cpt_mois_"] button p,
 .st-key-cpt_root [class*="st-key-cpt_mode_"] button p{color:inherit !important}
+/* Évite que « Octobre », « Orange Money »… soient coupés en « Oc… », « Oran… » */
+.st-key-cpt_root [class*="st-key-cpt_mois_"] button,
+.st-key-cpt_root [class*="st-key-cpt_mode_"] button{padding-left:.15rem !important;padding-right:.15rem !important}
+.st-key-cpt_root [class*="st-key-cpt_mois_"] button div,
+.st-key-cpt_root [class*="st-key-cpt_mode_"] button div{overflow:visible !important;width:100%}
+.st-key-cpt_root [class*="st-key-cpt_mois_"] button p,
+.st-key-cpt_root [class*="st-key-cpt_mode_"] button p{overflow:visible !important;text-overflow:clip !important;
+  white-space:nowrap !important;font-size:.88rem !important;text-align:center}
+.cpt-alerte{background:#4A3A16;border:1px solid #8A6A1F;border-radius:12px;padding:1rem 1.25rem;color:#F5C46B;
+  margin-top:.8rem;line-height:1.5}
+.cpt-alerte b{color:#FFE2A8}
 .cpt-legende{display:flex;gap:1.2rem;flex-wrap:wrap;font-size:.85rem;color:#B9C4D6;margin:.4rem 0 .2rem}
 .cpt-legende i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:.4rem}
 .cpt-mois-detail{background:#13294B;border:1px solid #223A63;border-radius:10px;padding:.7rem 1rem;color:#B9C4D6;
@@ -537,6 +563,11 @@ def _ecran_encaissement(supabase, df_eleves, classes, paye, tarifs, annee_scolai
         eleve_id = str(eleve["id"])
         classe_eleve = eleve["classe"]
 
+        # Aucun montant n'est supposé : l'administration doit d'abord définir ceux de la classe
+        if not _classe_configuree(tarifs, classe_eleve):
+            st.markdown(_html_alerte_montants(classe_eleve), unsafe_allow_html=True)
+            return
+
         # ---- Situation de l'élève ----
         sit = _situation_eleve(eleve_id, classe_eleve, paye, tarifs)
         st.markdown(_html_fiche_eleve(eleve, sit), unsafe_allow_html=True)
@@ -733,6 +764,10 @@ def _onglet_situation(df_eleves, classes, paye, tarifs):
     with c3:
         filtre = st.selectbox("Afficher", FILTRES_STATUT, key="sit_filtre")
 
+    if not _classe_configuree(tarifs, classe):
+        st.markdown(_html_alerte_montants(classe), unsafe_allow_html=True)
+        return
+
     if mois_sel == TOUS_LES_MOIS:
         mois_cons = MOIS_MENSUALITES
     elif cumul:
@@ -830,6 +865,12 @@ def _onglet_situation(df_eleves, classes, paye, tarifs):
         resume = []
         for c in classes:
             df_cl = df_eleves[df_eleves["classe"] == c]
+            if not _classe_configuree(tarifs, c):
+                resume.append({
+                    "Classe": c, "Effectif": len(df_cl), "Attendu": None, "Encaissé": None,
+                    "Reste": None, "Recouvrement (%)": None, "Montants": "À définir",
+                })
+                continue
             du = ver = reste = 0.0
             for _, r in df_cl.iterrows():
                 s = _situation_eleve(r["id"], c, paye, tarifs)
@@ -839,59 +880,119 @@ def _onglet_situation(df_eleves, classes, paye, tarifs):
             resume.append({
                 "Classe": c, "Effectif": len(df_cl), "Attendu": int(du), "Encaissé": int(ver),
                 "Reste": int(reste), "Recouvrement (%)": round(ver / du * 100, 1) if du else 0.0,
+                "Montants": "Défini",
             })
         st.dataframe(pd.DataFrame(resume), use_container_width=True, hide_index=True)
 
 
 # ==========================================
-# ONGLET 4 : TARIFS MENSUELS PAR CLASSE
+# ONGLET 4 : MONTANTS À PAYER PAR CLASSE (définis par l'administration)
 # ==========================================
+def _remplir_uniforme(classe: str):
+    """Pré-remplit les 9 mois de la classe avec un même montant (avant enregistrement)."""
+    montant = int(st.session_state.get("tar_uniforme", 0) or 0)
+    st.session_state["tar_prefill"] = (classe, montant)
+    st.session_state["tar_version"] = st.session_state.get("tar_version", 0) + 1
+
+
+def _style_etat_montants(colonne):
+    styles = {"Défini": STYLES_CELLULES["ok"], "À définir": STYLES_CELLULES["part"]}
+    return [styles.get(v, "") for v in colonne]
+
+
 def _onglet_tarifs(supabase, classes, annee_scolaire, tarifs, tarifs_ok):
-    st.subheader("Montant dû chaque mois, par classe")
+    st.subheader("Montants à payer par classe")
+
+    message = st.session_state.pop("tar_flash", None)
+    if message:
+        st.success(message)
+
     st.caption(
-        "Modifiez ici ce que chaque élève d'une classe doit payer chaque mois. "
-        "Le « reste à payer » se calcule automatiquement : dû − déjà versé."
+        "L'administration fixe ici ce que chaque élève d'une classe doit payer chaque mois. "
+        "Tant que les montants d'une classe ne sont pas définis, aucun paiement ne peut être encaissé pour cette classe. "
+        "Reste à payer = montant dû − déjà versé."
     )
     if not tarifs_ok:
         st.warning(
-            "La table `tarifs_mensualites` est introuvable dans Supabase : les montants par défaut "
-            f"({_n(MENSUALITE_FCFA)} FCFA) sont utilisés. Exécutez ce script une seule fois dans "
-            "Supabase → SQL Editor, puis rechargez la page :"
+            "La table `tarifs_mensualites` est introuvable dans Supabase. Exécutez ce script une seule fois "
+            "dans Supabase → SQL Editor, puis rechargez la page :"
         )
         st.code(SQL_TARIFS, language="sql")
 
-    classe = st.selectbox("Classe", list(classes), key="tar_classe")
+    # ---- Vue d'ensemble : quelles classes sont configurées ----
+    resume = []
+    for c in classes:
+        t = tarifs.get(c)
+        if t:
+            valeurs = [int(t.get(m, 0)) for m in MOIS_MENSUALITES]
+            uniforme = len(set(valeurs)) == 1
+            resume.append({
+                "Classe": c,
+                "Montant par mois": f"{_n(valeurs[0])} FCFA" if uniforme else "Variable selon les mois",
+                "Total annuel": f"{_n(sum(valeurs))} FCFA",
+                "État": "Défini",
+            })
+        else:
+            resume.append({"Classe": c, "Montant par mois": "—", "Total annuel": "—", "État": "À définir"})
+    df_res = pd.DataFrame(resume)
+    st.dataframe(df_res.style.apply(_style_etat_montants, subset=["État"]), use_container_width=True, hide_index=True)
+
+    # ---- Définir / modifier ----
+    st.markdown("#### Définir ou modifier les montants")
+    classe = st.selectbox("Classe à configurer", list(classes), key="tar_classe")
     version = st.session_state.get("tar_version", 0)
-    df_base = pd.DataFrame({
-        "Mois": MOIS_MENSUALITES,
-        "Montant dû (FCFA)": [int(_tarif(tarifs, classe, m)) for m in MOIS_MENSUALITES],
-    })
+
+    prefill = st.session_state.get("tar_prefill")
+    if prefill and prefill[0] == classe:
+        valeurs = [prefill[1]] * len(MOIS_MENSUALITES)
+    else:
+        valeurs = [int(_tarif(tarifs, classe, m)) for m in MOIS_MENSUALITES]
+
+    c_unif, c_btn = st.columns([2, 1], gap="medium")
+    with c_unif:
+        st.number_input("Même montant pour les 9 mois (FCFA) : raccourci", min_value=0, step=500, key="tar_uniforme")
+    with c_btn:
+        st.markdown('<div style="height:1.9rem"></div>', unsafe_allow_html=True)
+        st.button("Remplir les 9 mois", key="tar_fill", on_click=_remplir_uniforme, args=(classe,), use_container_width=True)
+
+    df_base = pd.DataFrame({"Mois": MOIS_MENSUALITES, "Montant dû (FCFA)": valeurs})
     edite = st.data_editor(
         df_base, key=f"tar_ed_{classe}_{version}", hide_index=True, use_container_width=True,
         disabled=["Mois"],
         column_config={"Montant dû (FCFA)": st.column_config.NumberColumn(min_value=0, step=500, format="%d")},
     )
-    total = int(pd.to_numeric(edite["Montant dû (FCFA)"], errors="coerce").fillna(0).sum())
-    st.caption(f"Total annuel pour {classe} : **{_n(total)} FCFA**")
+    montants = [int(0 if pd.isna(v) else v) for v in pd.to_numeric(edite["Montant dû (FCFA)"], errors="coerce")]
+    st.caption(f"Total annuel pour {classe} : **{_n(sum(montants))} FCFA**")
 
-    appliquer_tous = st.checkbox("Appliquer ces montants à toutes les classes", key="tar_toutes")
+    # ---- Appliquer aussi à d'autres classes ----
+    autres = [c for c in classes if c != classe]
+    toutes = st.checkbox("Appliquer aussi à toutes les autres classes", key="tar_toutes")
+    cibles_sup = st.multiselect(
+        "Ou appliquer aussi à ces classes (par exemple 7-ème, 8-ème et 9-ème qui paient le même montant)",
+        autres, key="tar_autres", disabled=toutes,
+    )
+
+    st.caption(
+        "Modifier un montant recalcule les restes à payer. Les reçus déjà émis et les paiements enregistrés ne changent pas."
+    )
     if st.button("Enregistrer les montants", type="primary", key="tar_save"):
-        cibles = list(classes) if appliquer_tous else [classe]
-        lignes = []
-        for c in cibles:
-            for _, r in edite.iterrows():
-                montant = pd.to_numeric(r["Montant dû (FCFA)"], errors="coerce")
-                lignes.append({
-                    "annee_scolaire": annee_scolaire, "classe": c, "mois": r["Mois"],
-                    "montant": int(0 if pd.isna(montant) else montant),
-                })
+        if sum(montants) <= 0:
+            st.error("Saisissez au moins un montant supérieur à 0.")
+            return
+        cibles = [classe] + (autres if toutes else cibles_sup)
+        lignes = [
+            {"annee_scolaire": annee_scolaire, "classe": c, "mois": m, "montant": montant}
+            for c in cibles
+            for m, montant in zip(MOIS_MENSUALITES, montants)
+        ]
         try:
             supabase.table("tarifs_mensualites").upsert(lignes, on_conflict="annee_scolaire,classe,mois").execute()
         except Exception as e:
             st.error(f"❌ Échec de l'enregistrement des montants : {e}")
             return
+        st.session_state.pop("tar_prefill", None)
         st.session_state["tar_version"] = version + 1
-        st.success("Montants enregistrés.")
+        st.session_state["tar_flash"] = "Montants enregistrés pour : " + ", ".join(cibles) + "."
         st.rerun()
 
 
