@@ -1263,7 +1263,7 @@ else:
                         afficher_comptabilite(
                             supabase=supabase,
                             df_eleves=df_eleves,
-                            CLASSES_COMPTA = CLASSES_MATERNELLE + CLASSES_PREMIER_CYCLE + CLASSES
+                            CLASSES_COMPTA = CLASSES_MATERNELLE + CLASSES_PREMIER_CYCLE + CLASSES,
                             annee_scolaire=annee_scolaire_globale,
                             trimestre=trimestre_global,
                             utilisateur=st.session_state.get("utilisateur", "directeur"),
