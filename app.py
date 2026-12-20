@@ -1260,13 +1260,14 @@ else:
                 hide_index=True
             )
     elif menu == "Comptabilité":
-                        afficher_comptabilite(
-                            supabase=supabase,
-                            df_eleves=df_eleves,
-                            CLASSES_COMPTA = CLASSES_MATERNELLE + CLASSES_PREMIER_CYCLE + CLASSES,
-                            annee_scolaire=annee_scolaire_globale,
-                            trimestre=trimestre_global,
-                            utilisateur=st.session_state.get("utilisateur", "directeur"),
-                            couleur_marine=COULEUR_MARINE,
-                            couleur_or=COULEUR_OR,
+        afficher_comptabilite(
+            supabase=supabase,
+            df_eleves=df_eleves,
+            classes=CLASSES_COMPTA,
+            annee_scolaire=annee_scolaire_globale,
+            trimestre=trimestre_global,
+            utilisateur=st.session_state.get("utilisateur", "directeur"),
+            couleur_marine=COULEUR_MARINE,
+            couleur_or=COULEUR_OR,
+            logo_path=trouver_logo(),
         )
